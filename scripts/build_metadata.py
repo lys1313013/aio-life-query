@@ -92,6 +92,13 @@ def connector_config():
     queries = {name: {'sql':{'inline':(ROOT / definition['nativeSql']).read_text().strip().rstrip(';')},
                       'columns':columns(definition['fields']), 'arguments':{}}
                for name, definition in natives.items()}
+    # NDC 会在物理表分页子查询中使用 alias.*。这两张表还含未授权的豆瓣和封面字段。
+    # 用显式列投影作为集合来源，分页、聚合与行权限继续由 Hasura / NDC 处理。
+    for name in ('read_record', 'movie'):
+        published = tables.pop(name)['columns']
+        projection = ', '.join(f'"{column}"' for column in published)
+        queries[name] = {'sql': {'inline': f'SELECT {projection} FROM public."{name}"'},
+                         'columns': published, 'arguments': {}}
     return {'version':'5',
             'connectionSettings':{'connectionUri':{'variable':'CONNECTION_URI'},
                                   'poolSettings':{'maxConnections':10, 'poolTimeout':3, 'idleTimeout':60,

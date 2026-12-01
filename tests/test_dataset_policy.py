@@ -14,7 +14,9 @@ class DatasetPolicyTest(unittest.TestCase):
         self.assertEqual(expected | {'time_record_category', 'exercise_record_type', 'income_month_type'}, {table['name'] for table in schema['collections']})
         objects = bundle['subgraphs'][0]['objects']
         by_kind = lambda kind: [item['definition'] for item in objects if item['kind'] == kind]
-        tables = metadata.connector_config()['metadata']['tables']
+        connector = metadata.connector_config()['metadata']
+        tables = connector['tables']
+        native_queries = connector['nativeOperations']['queries']
         grants = (Path(__file__).resolve().parents[1] / 'deploy/readonly-account.sql.example').read_text()
         for dataset in metadata.DATASETS:
             with self.subTest(dataset=dataset['name']):
@@ -29,11 +31,18 @@ class DatasetPolicyTest(unittest.TestCase):
                 self.assertIn('isDeleted', permission['permissions'][0]['output']['allowedFields'])
                 columns = [field['column'] for field in dataset['fields'].values()]
                 if dataset.get('nativeSql'):
-                    self.assertIn(dataset['name'], metadata.connector_config()['metadata']['nativeOperations']['queries'])
+                    self.assertIn(dataset['name'], native_queries)
                     continue
-                self.assertEqual(set(columns), set(tables[dataset['name']]['columns']))
                 self.assertIn('GRANT SELECT ('+', '.join(columns)+')\n  ON public.'+dataset['name'], grants)
-                self.assertEqual({}, tables[dataset['name']]['foreignRelations'])
+                name = dataset['name']
+                if name in ('read_record', 'movie'):
+                    self.assertNotIn(name, tables)
+                    projection = ', '.join(f'"{column}"' for column in columns)
+                    self.assertEqual(f'SELECT {projection} FROM public."{name}"', native_queries[name]['sql']['inline'])
+                    self.assertEqual(set(columns), set(native_queries[name]['columns']))
+                else:
+                    self.assertEqual(set(columns), set(tables[name]['columns']))
+                    self.assertEqual({}, tables[name]['foreignRelations'])
         self.assertIn('order_number', schema['object_types']['event_record']['fields'])
         self.assertIn('seat_info', schema['object_types']['event_record']['fields'])
         self.assertIn('notes', schema['object_types']['b_video']['fields'])
