@@ -1,5 +1,7 @@
 package top.aiolife.query;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -21,6 +23,7 @@ class RequestBoundaryTest {
         var properties = new QueryProperties(URI.create("http://localhost/access"), URI.create("http://localhost/graphql"),
                 "fixture-service-key-at-least-32-characters", "fixture-webhook-key-at-least-32-characters", Path.of("target/audit"));
         mvc = MockMvcBuilders.standaloneSetup(new QueryController(service, properties))
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(new ObjectMapper()))
                 .setControllerAdvice(new QueryErrors()).addFilters(new RequestBoundaryFilter()).build();
     }
 

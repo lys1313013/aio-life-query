@@ -9,7 +9,10 @@ server:
 spring:
   application:
     name: aio-life-query
-  jackson:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
+  jackson2:
     deserialization:
       fail-on-unknown-properties: true
       use-big-decimal-for-floats: true

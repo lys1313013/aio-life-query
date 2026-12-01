@@ -3,11 +3,13 @@ package top.aiolife.query;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.common.McpTransportContext;
-import io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.util.ToolInputValidator;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
-import io.modelcontextprotocol.server.transport.WebMvcStatelessServerTransport;
+import org.springframework.ai.mcp.server.webmvc.transport.WebMvcStatelessServerTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -48,6 +50,8 @@ public class QueryMcpConfiguration {
                         "description", "可选，来自数据集详情 releaseId；版本不匹配时拒绝执行"));
         var required = List.of("query");
         return McpServer.sync(transport).serverInfo("aio-life-query", "0.1.0")
+                // 工具处理器执行 SDK 的 Schema 校验，将校验失败包装为 Query 的结构化业务错误。
+                .validateToolInputs(false)
                 .jsonMapper(protocolJson)
                 .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
                 .instructions("按需发现数据集并读取目标结构，随后执行只读 GraphQL。已读结构可复用；validate 仅用于复杂查询预检或排错。身份只由 HTTP Bearer 凭据确定。")
@@ -77,7 +81,8 @@ public class QueryMcpConfiguration {
     private static McpStatelessServerFeatures.SyncToolSpecification tool(String name, String description,
             Map<String, Object> properties, List<String> required, ObjectMapper json,
             BiFunction<String, Map<String, Object>, Object> call) {
-        var schema = new McpSchema.JsonSchema("object", properties, required, false, null, null);
+        var schema = Map.<String, Object>of("type", "object", "properties", properties,
+                "required", required, "additionalProperties", false);
         var tool = McpSchema.Tool.builder().name(name).description(description).inputSchema(schema)
                 .annotations(new McpSchema.ToolAnnotations(null, true, false, true, false, false)).build();
         return new McpStatelessServerFeatures.SyncToolSpecification(tool, (context, request) -> {
@@ -85,8 +90,9 @@ public class QueryMcpConfiguration {
             boolean failed = false;
             try {
                 var args = request.arguments() == null ? Map.<String, Object>of() : request.arguments();
-                // JSON Schema 是发现协议；服务端也明确拒绝身份/角色等未知参数。
-                if (!properties.keySet().containsAll(args.keySet()) || !args.keySet().containsAll(required)) throw QueryException.invalid();
+                if (ToolInputValidator.validate(tool, args, true, McpJsonDefaults.getSchemaValidator()) != null) {
+                    throw QueryException.invalid();
+                }
                 var token = context.get(TOKEN);
                 if (!(token instanceof String value)) throw QueryException.denied();
                 output = QueryController.success(call.apply(value, args));

@@ -1,6 +1,6 @@
 # AIO Life Query
 
-AIO Life 的独立只读查询服务，使用 Java 21、Spring Boot 3.5.16、Hasura v3 和 PostgreSQL Connector。提供 REST、GraphQL HTTP 与 MCP 入口，查询当前用户的时迹、运动、阅读、影视、视频、活动记录及月收入汇总；支持明细、汇总及时迹分类关系，不接收原始 SQL，不提供写入或大模型调用。
+AIO Life 的独立只读查询服务，使用 Java 21、Spring Boot 4.2.0、Hasura v3 和 PostgreSQL Connector。提供 REST、GraphQL HTTP 与 MCP 入口，查询当前用户的时迹、运动、阅读、影视、视频、活动记录及月收入汇总；支持明细、汇总及时迹分类关系，不接收原始 SQL，不提供写入或大模型调用。
 
 本仓库与 [aio-life-server](https://github.com/lys1313013/aio-life-server) 独立维护。用户身份和业务权限由配套后端校验，业务数据由 Connector 使用只读账号读取。
 
@@ -142,7 +142,7 @@ curl "$AIO_QUERY_URL/graphql" \
 
 ### MCP
 
-当前使用 Java MCP SDK `0.14.0` 的无会话 WebMVC Streamable HTTP 传输，入口为 `https://<query-host>/mcp`。客户端需要支持自定义 Bearer 请求头；没有 OAuth 登录跳转或 GET 常驻 SSE。每个 HTTP 请求重新认证，初始化或 session id 不能代替身份。
+当前使用 Java MCP SDK `2.2.0` 和 Spring AI `2.1.0` 的无会话 WebMVC Streamable HTTP 传输，入口为 `https://<query-host>/mcp`。客户端需要支持自定义 Bearer 请求头；没有 OAuth 登录跳转或 GET 常驻 SSE。每个 HTTP 请求重新认证，初始化或 session id 不能代替身份。
 
 | 工具 | 参数 / 用途 |
 | --- | --- |
