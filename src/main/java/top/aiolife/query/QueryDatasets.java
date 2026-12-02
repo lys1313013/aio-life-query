@@ -27,7 +27,13 @@ public final class QueryDatasets {
     public record Dataset(String name, String domain, String typeName, String root, String statsRoot,
                           String release, String role, String scope, String description, List<String> rangeFields,
                           Map<String, Field> fields, List<String> aggregateFields, List<String> orderFields,
-                          List<String> distinctFields, String nativeSql, String accessDataset) {
+                          List<String> distinctFields, String nativeSql, String accessDataset,
+                          List<String> requiredEqualityFilters, Map<String, String> equalityFilterDefaults,
+                          String queryExample) {
+        public Dataset {
+            requiredEqualityFilters = requiredEqualityFilters == null ? List.of() : List.copyOf(requiredEqualityFilters);
+            equalityFilterDefaults = equalityFilterDefaults == null ? Map.of() : Map.copyOf(equalityFilterDefaults);
+        }
         public String accessDataset() { return accessDataset == null ? name : accessDataset; }
         public String boolType() { return typeName + "BoolExp"; }
         public String orderType() { return typeName + "OrderBy"; }
@@ -46,7 +52,10 @@ public final class QueryDatasets {
             if (distinctFields != null) distinctFields.forEach(name -> out.append(' ').append(name).append(": DistinctStats"));
             out.append(" }\ntype NumericStats { sum: String max: String min: String }\ntype DistinctStats { countDistinct: String! }\ninput ").append(boolType()).append(" {\n");
             fields.forEach((name, field) -> {
-                if (!"JSON".equals(field.kind())) out.append("  ").append(name).append(": ").append(field.comparison()).append('\n');
+                if (!"JSON".equals(field.kind())) {
+                    out.append("  ").append(name).append(": ").append(field.comparison())
+                            .append(requiredEqualityFilters.contains(name) ? "!" : "").append('\n');
+                }
             });
             relations().forEach((key, relation) -> out.append("  ").append(key).append(": ").append(relation.boolType()).append('\n'));
             out.append("}\ninput ").append(orderType()).append(" {\n");
@@ -65,6 +74,7 @@ public final class QueryDatasets {
                     .append("enum OrderDirection { Asc Desc }\nscalar JSON\n").toString();
         }
         public String example() {
+            if (queryExample != null) return queryExample;
             if (rangeFields.isEmpty()) return "query {" + root + "(where:{},limit:100){id}}";
             return "query Recent($start:String!,$end:String!){" + root + "(where:{" + rangeFields.getFirst()
                     + ":{_gte:$start,_lt:$end}},limit:100){id}}";

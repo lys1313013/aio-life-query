@@ -140,10 +140,18 @@ public class QueryCompiler {
             for (Argument argument : root.getArguments()) {
                 if (args.put(argument.getName(), value(argument.getValue(), variables)) != null) throw QueryException.invalid();
             }
-            JsonNode where = args.get("where");
+            if (!(args.get("where") instanceof ObjectNode where)) throw QueryException.invalid();
             Set<String> filters = new HashSet<>(dataset.fields().keySet());
             filters.addAll(dataset.relations().keySet());
-            if (!dataset.rangeFields().isEmpty() || where == null || !where.isObject() || !where.isEmpty()) {
+            dataset.requiredEqualityFilters().forEach(field -> {
+                if (!where.path(field).has("_eq")) {
+                    throw new QueryException("QUERY_UNSUPPORTED", 400, "where 必须提供 " + field + "._eq");
+                }
+            });
+            dataset.equalityFilterDefaults().forEach((field, defaultValue) -> {
+                if (!where.has(field)) where.putObject(field).put("_eq", defaultValue);
+            });
+            if (!dataset.rangeFields().isEmpty() || !where.isEmpty()) {
                 requireObject(where, filters);
             }
             dataset.relations().forEach((key, relation) -> {

@@ -186,12 +186,12 @@ HTTP 工具请求见 [mcp-tools-call.json](examples/mcp-tools-call.json)，发�
 | `exercise_record` | `exercise` | `exercise-record-v3` | `exerciseRecords` / `exerciseRecordStats` | `exerciseDate` |
 | `read_record` | `reading` | `read-record-v5` | `readRecords` / `readRecordStats` | `createdAt`、`startDate`、`finishDate` |
 | `movie` | `movie` | `movie-v5` | `movies` / `movieStats` | `createdAt`、`startDate`、`finishDate` |
-| `movie_top250` | `movie_top250` | `movie-top250-v1` | `watchedMovieTop250` / `watchedMovieTop250Stats` | 无 |
+| `movie_ranking` | `movie_ranking` | `movie-ranking-v1` | `movieRankingEntries` / `movieRankingStats` | 无 |
 | `b_video` | `video` | `b-video-v5` | `bVideos` / `bVideoStats` | `createdAt`、`lastWatched` |
 | `income_month` | `income` | `income-month-v2` | `incomeMonths` / `incomeMonthStats` | `month`（自然月第一天） |
 | `event_record` | `event` | `event-record-v1` | `eventRecords` / `eventRecordStats` | `eventDate` |
 
-有日期范围字段的数据集每次至少为其中一个字段提供 `_gte` / `_lt` 半开区间，最长 366 天。日期使用 `YYYY-MM-DD`；DATETIME 还接受无时区的 `YYYY-MM-DDTHH:mm:ss`，按数据库本地时间比较。按 `finishDate` 与按 `createdAt` 查询含义不同，范围条件不会自动应用到其他日期字段。`movie_top250` 可使用 `where: {}` 查询全部已看榜单作品。
+有日期范围字段的数据集每次至少为其中一个字段提供 `_gte` / `_lt` 半开区间，最长 366 天。日期使用 `YYYY-MM-DD`；DATETIME 还接受无时区的 `YYYY-MM-DDTHH:mm:ss`，按数据库本地时间比较。按 `finishDate` 与按 `createdAt` 查询含义不同，范围条件不会自动应用到其他日期字段。`movie_ranking` 覆盖全部观看历史，需用 `rankingListKey._eq` 指定榜单。
 
 每个查询只允许一个操作、一个根字段。支持已发布字段的别名、变量、筛选和排序；不支持 fragment、directive、内省、mutation、subscription、批量请求、逻辑 OR、`groupBy`、模糊搜索或任意跨表查询。明细使用 `limit/offset` 分页，默认按第一个范围字段降序，没有范围字段时默认按 `id` 升序。未指定 ID 排序时追加 `id: Asc`。
 
@@ -216,7 +216,9 @@ HTTP 工具请求见 [mcp-tools-call.json](examples/mcp-tools-call.json)，发�
 
 目标自定义查询的三个配置示例为 [俯卧撑](examples/goal-pushups.json)、[零点在睡觉](examples/goal-sleep.json)、[最高单月工资](examples/goal-salary.json)。这些是业务目标请求，使用 `progressQuery` 等字段，不能直接发到 `/graphql`；预览与刷新通过业务后端完成。完整契约见[共同文档](https://github.com/lys1313013/aio-life/blob/main/docs/目标自定义查询进度.md)。运行 `python3 scripts/test_goal_progress.py` 可对隔离 PostgreSQL / Hasura / Connector 及业务目标保存刷新进行联合验收；使用本地授权桩，不代表生产鉴权验收。
 
-`movie_top250` 数据集沿用影视 `movie.read` 权限，统计当前榜单中用户已完成观看的作品。同一作品只计一次，无需日期范围，未填看完日期也计入。目标填写 `query { progress: watchedMovieTop250Stats(where: {}) { count } }`，取值路径为 `progress.count`。已有部署先执行[增量列级授权](deploy/grant-movie-top250.sql)，再重新生成元数据并更新网关、Hasura 和 Connector。
+`movie_ranking` 数据集沿用影视 `movie.read` 权限，支持用户已完成观看的豆瓣影视作品。单个榜单期次内每部作品只计一次，未填看完日期也计入。`publisherCode._eq` 默认是 `douban`，`editionKey._eq` 默认是 `current`，可显式指定其他发布方或期次。Top 250 目标填写 `query { progress: movieRankingStats(where: { rankingListKey: { _eq: "movie_top250" } }) { count } }`，取值路径为 `progress.count`。
+
+升级需重新生成元数据并更新网关、Hasura 和 Connector。已执行过 [Top 250 增量列级授权](deploy/grant-movie-top250.sql) 的环境可沿用原授权。升级后将已有 Top 250 目标的查询替换为上面的写法，执行预览并保存。
 
 ### 按运动类型、收入类型名称查询
 

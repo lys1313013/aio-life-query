@@ -78,7 +78,7 @@ class GraphqlEndpointTest {
     @Test void routesEveryPublishedDatasetAndAggregateThroughItsOwnPermission() throws Exception {
         for (var dataset : QueryDatasets.all()) {
             if (!dataset.name().equals("time_record")) when(access.evaluate("token", dataset.name())).thenReturn(user);
-            String filter = dataset.rangeFields().isEmpty() ? "" : dataset.rangeFields().getFirst()
+            String filter = dataset.rangeFields().isEmpty() ? "rankingListKey:{_eq:\"movie_top250\"}" : dataset.rangeFields().getFirst()
                     + ":{_gte:\"2026-09-01\",_lt:\"2026-10-01\"}";
             for (String root : new String[]{dataset.root(), dataset.statsRoot()}) {
                 String query = "query Q { " + root + "(where:{" + filter + "}){"

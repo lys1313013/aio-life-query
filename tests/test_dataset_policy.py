@@ -10,7 +10,7 @@ spec.loader.exec_module(metadata)
 class DatasetPolicyTest(unittest.TestCase):
     def test_published_datasets_and_exact_field_grants(self):
         bundle, schema = metadata.build('http://fixture', 'fixture-key')
-        expected = {'time_record', 'exercise_record', 'read_record', 'movie', 'movie_top250', 'b_video', 'event_record', 'income_month'}
+        expected = {'time_record', 'exercise_record', 'read_record', 'movie', 'movie_ranking', 'b_video', 'event_record', 'income_month'}
         self.assertEqual(expected | {'time_record_category', 'exercise_record_type', 'income_month_type'}, {table['name'] for table in schema['collections']})
         objects = bundle['subgraphs'][0]['objects']
         by_kind = lambda kind: [item['definition'] for item in objects if item['kind'] == kind]

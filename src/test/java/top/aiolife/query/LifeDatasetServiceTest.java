@@ -58,7 +58,7 @@ class LifeDatasetServiceTest {
         verifyNoMoreInteractions(access);
         for(var entry:catalog) {
             assertNotEquals("movie",entry.path("name").asText());
-            assertNotEquals("movie_top250",entry.path("name").asText());
+            assertNotEquals("movie_ranking",entry.path("name").asText());
             assertFalse(entry.has("graphqlSdl"));
             assertFalse(entry.has("fields"));
             assertTrue(entry.has("description"));

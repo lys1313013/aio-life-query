@@ -9,7 +9,7 @@ import java.util.Set;
 final class QueryModelMetadata {
     private static final Map<String, String> TITLES = Map.of(
             "time_record", "时迹", "exercise_record", "运动", "read_record", "阅读",
-            "movie", "影视", "movie_top250", "豆瓣电影 Top 250 已看作品",
+            "movie", "影视", "movie_ranking", "影视榜单已看作品",
             "b_video", "视频", "event_record", "活动", "income_month", "月收入");
     private static final Map<String, String> LABELS = Map.ofEntries(
             Map.entry("id", "标识"), Map.entry("date", "记录日期"), Map.entry("title", "标题"),
@@ -27,6 +27,7 @@ final class QueryModelMetadata {
             Map.entry("currentProgress", "当前进度"), Map.entry("finishDate", "完成日期"),
             Map.entry("remark", "备注"),
             Map.entry("director", "导演"), Map.entry("rating", "评分"), Map.entry("rank", "榜单名次"),
+            Map.entry("rankingListKey", "榜单标识"), Map.entry("publisherCode", "发布方"), Map.entry("editionKey", "榜单期次"),
             Map.entry("bvid", "视频 BV 号"), Map.entry("ownerName", "UP 主"),
             Map.entry("durationSeconds", "视频时长"), Map.entry("watchedDurationSeconds", "已观看时长"),
             Map.entry("episodes", "总集数"), Map.entry("currentEpisode", "当前集数"),

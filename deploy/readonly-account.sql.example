@@ -27,7 +27,7 @@ GRANT SELECT (user_id, income_type_id, income_date, gross_amount, is_deleted)
 GRANT SELECT (id, user_id, template_id, dict_type, dict_label, is_readonly, is_deleted)
   ON public.user_dict_data TO aio_query_read;
 
--- 电影 Top 250 已看作品模型；已有只读账号升级时追加这些列级授权。
+-- 影视榜单已看作品模型。已执行过 Top 250 增量授权的账号可直接使用这些列。
 GRANT SELECT (platform, external_key) ON public.movie TO aio_query_read;
 GRANT SELECT (id, publisher_code, list_key, edition_key, is_deleted) ON public.ranking_list TO aio_query_read;
 GRANT SELECT (ranking_list_id, creative_work_id, rank, is_deleted) ON public.ranking_list_item TO aio_query_read;
