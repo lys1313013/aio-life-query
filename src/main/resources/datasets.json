@@ -533,6 +533,29 @@
     ]
   },
   {
+    "name": "movie_top250",
+    "domain": "movie_top250",
+    "accessDataset": "movie",
+    "typeName": "MovieTop250Entry",
+    "root": "watchedMovieTop250",
+    "statsRoot": "watchedMovieTop250Stats",
+    "release": "movie-top250-v1",
+    "role": "ai_movie_reader",
+    "scope": "movie.read",
+    "description": "当前豆瓣电影 Top 250 榜单中已看过的作品。同一作品只计一次，覆盖全部观看历史",
+    "nativeSql": "connector/movie-top250.sql",
+    "rangeFields": [],
+    "fields": {
+      "id": {"column": "id", "kind": "ID", "sqlType": "BIGINT", "nullable": false},
+      "title": {"column": "title", "kind": "TEXT", "sqlType": "VARCHAR", "nullable": false},
+      "rank": {"column": "rank", "kind": "INT", "sqlType": "INTEGER", "nullable": true},
+      "userId": {"column": "user_id", "kind": "ID", "sqlType": "BIGINT", "nullable": false},
+      "isDeleted": {"column": "is_deleted", "kind": "INT", "sqlType": "SMALLINT", "nullable": false}
+    },
+    "aggregateFields": [],
+    "orderFields": ["rank", "id"]
+  },
+  {
     "name": "b_video",
     "domain": "video",
     "typeName": "BVideo",

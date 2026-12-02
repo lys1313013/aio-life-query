@@ -39,11 +39,12 @@ public class AccessClient {
         var definition = "catalog".equals(dataset) ? null : QueryDatasets.named(dataset);
         String role = definition == null ? "ai_query_catalog" : definition.role();
         String scope = definition == null ? "query.catalog" : definition.scope();
+        String accessDataset = definition == null ? dataset : definition.accessDataset();
         if (token == null || token.isEmpty() || token.length() > 4096 || !token.matches("[!-~]+")) {
             throw new QueryException("AUTH_REQUIRED", 401, "需要 AIO Life 登录 Token 或 API Key");
         }
         var response = http.post(properties.accessUrl(), Map.of("X-AIO-Query-Service-Key", properties.serviceKey(),
-                        "Authorization", "Bearer " + token), Map.of("dataset", dataset), 16384, 3);
+                        "Authorization", "Bearer " + token), Map.of("dataset", accessDataset), 16384, 3);
         var body = response.body();
         if (response.status() == 401) throw new QueryException("AUTH_REQUIRED", 401, "AIO Life 凭据已失效");
         if (response.status() >= 500) throw new QueryException("UPSTREAM_UNAVAILABLE", 503, "AIO Life 认证服务不可用");

@@ -27,7 +27,8 @@ public final class QueryDatasets {
     public record Dataset(String name, String domain, String typeName, String root, String statsRoot,
                           String release, String role, String scope, String description, List<String> rangeFields,
                           Map<String, Field> fields, List<String> aggregateFields, List<String> orderFields,
-                          List<String> distinctFields, String nativeSql) {
+                          List<String> distinctFields, String nativeSql, String accessDataset) {
+        public String accessDataset() { return accessDataset == null ? name : accessDataset; }
         public String boolType() { return typeName + "BoolExp"; }
         public String orderType() { return typeName + "OrderBy"; }
         public String statsType() { return typeName + "Stats"; }
@@ -64,6 +65,7 @@ public final class QueryDatasets {
                     .append("enum OrderDirection { Asc Desc }\nscalar JSON\n").toString();
         }
         public String example() {
+            if (rangeFields.isEmpty()) return "query {" + root + "(where:{},limit:100){id}}";
             return "query Recent($start:String!,$end:String!){" + root + "(where:{" + rangeFields.getFirst()
                     + ":{_gte:$start,_lt:$end}},limit:100){id}}";
         }

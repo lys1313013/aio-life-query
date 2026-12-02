@@ -114,7 +114,7 @@ class RuntimeStack:
                     if name == 'catalog':
                         output['data']['allowedDatasets'] = [
                             item['name'] for item in metadata.DATASETS
-                            if (token, item['name']) not in stack.locked
+                            if not item.get('accessDataset') and (token, item['name']) not in stack.locked
                         ]
                 content = json.dumps(output).encode()
                 self.send_response(status)

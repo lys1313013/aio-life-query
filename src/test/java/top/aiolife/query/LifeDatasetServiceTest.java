@@ -48,7 +48,7 @@ class LifeDatasetServiceTest {
 
     @Test void lockedDatasetIsOmittedFromCatalogWithoutHidingOtherBusinesses() {
         when(access.evaluateCatalog("token")).thenReturn(new AccessClient.CatalogAccess(user,
-                QueryDatasets.all().stream().map(QueryDatasets.Dataset::name).filter(name -> !name.equals("movie"))
+                QueryDatasets.all().stream().map(QueryDatasets.Dataset::accessDataset).filter(name -> !name.equals("movie"))
                         .collect(java.util.stream.Collectors.toSet())));
         when(access.evaluate("token", "catalog")).thenReturn(user);
         when(access.evaluate("token","movie")).thenThrow(new QueryException("SECONDARY_LOCK_REQUIRED",403,"fixture"));
@@ -58,6 +58,7 @@ class LifeDatasetServiceTest {
         verifyNoMoreInteractions(access);
         for(var entry:catalog) {
             assertNotEquals("movie",entry.path("name").asText());
+            assertNotEquals("movie_top250",entry.path("name").asText());
             assertFalse(entry.has("graphqlSdl"));
             assertFalse(entry.has("fields"));
             assertTrue(entry.has("description"));

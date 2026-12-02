@@ -143,7 +143,9 @@ public class QueryCompiler {
             JsonNode where = args.get("where");
             Set<String> filters = new HashSet<>(dataset.fields().keySet());
             filters.addAll(dataset.relations().keySet());
-            requireObject(where, filters);
+            if (!dataset.rangeFields().isEmpty() || where == null || !where.isObject() || !where.isEmpty()) {
+                requireObject(where, filters);
+            }
             dataset.relations().forEach((key, relation) -> {
                 if (!where.has(key)) return;
                 var condition = where.get(key);
@@ -189,7 +191,7 @@ public class QueryCompiler {
                     if ("STATUS".equals(field.kind()) && !Set.of("not_started", "in_progress", "completed", "on_hold").contains(literal)) throw new QueryException("QUERY_UNSUPPORTED", 400, "status._eq 仅支持 not_started/in_progress/completed/on_hold");
                 }
             }
-            if (!bounded) throw new QueryException("QUERY_UNSUPPORTED", 400, "where 必须为 rangeFields 中至少一个日期字段提供 _gte/_lt 半开区间，最长 366 天");
+            if (!bounded && !dataset.rangeFields().isEmpty()) throw new QueryException("QUERY_UNSUPPORTED", 400, "where 必须为 rangeFields 中至少一个日期字段提供 _gte/_lt 半开区间，最长 366 天");
             ObjectNode normalized = json.createObjectNode().set("where", where);
             int limit = 1;
             String definitions = "$where: " + dataset.boolType() + "!";
@@ -208,7 +210,7 @@ public class QueryCompiler {
                         order.add(item);
                     }
                 }
-                if (order.isEmpty()) order.addObject().put(dataset.rangeFields().getFirst(), "Desc");
+                if (order.isEmpty() && !dataset.rangeFields().isEmpty()) order.addObject().put(dataset.rangeFields().getFirst(), "Desc");
                 boolean hasId = false;
                 for (var item : order) if (item.has("id")) hasId = true;
                 if (!hasId) order.addObject().put("id", "Asc");
