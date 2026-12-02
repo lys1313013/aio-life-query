@@ -8,5 +8,5 @@ jars=("$jar_directory/"*.jar)
 test "${#jars[@]}" -eq 1 || { echo 'Expected exactly one tested application JAR'; exit 1; }
 mkdir -p "$destination"
 test -z "$(ls -A "$destination")" || { echo 'Image context must be empty'; exit 1; }
-cp "${jars[0]}" "$destination/app.jar"
+sh "$task_root/scripts/extract-image-layers.sh" "${jars[0]}" "$destination"
 cp "$task_root/Dockerfile.runtime" "$destination/Dockerfile"

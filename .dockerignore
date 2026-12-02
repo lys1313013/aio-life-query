@@ -1,5 +1,8 @@
-# 网关构建只允许 POM 和源码，排除 .env、审计、测试夹具及所有缓存。
+# 网关构建只包含 Maven 配置、应用源码和分层脚本。
 **
 !pom.xml
 !src/
-!src/**
+!src/main/
+!src/main/**
+!scripts/
+!scripts/extract-image-layers.sh
