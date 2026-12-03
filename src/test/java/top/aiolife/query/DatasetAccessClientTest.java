@@ -41,6 +41,6 @@ class DatasetAccessClientTest {
             assertThrows(QueryException.class,()->client.evaluate("token","movie"));
         }
         when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,json.readTree("{\"code\":2001}")));
-        assertEquals("SECONDARY_LOCK_REQUIRED",assertThrows(QueryException.class,()->client.evaluate("token","movie")).code());
+        assertEquals("ACCESS_DENIED",assertThrows(QueryException.class,()->client.evaluate("token","movie")).code());
     }
 }

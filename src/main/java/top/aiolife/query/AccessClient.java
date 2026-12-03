@@ -4,9 +4,7 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.time.Instant;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 @Component
 public class AccessClient {
@@ -19,20 +17,6 @@ public class AccessClient {
 
     public Access evaluate(String token, String dataset) {
         return access(decision(token, dataset));
-    }
-
-    public record CatalogAccess(Access access, Set<String> allowedDatasets) {}
-
-    public CatalogAccess evaluateCatalog(String token) {
-        var data = decision(token, "catalog");
-        var datasets = data.path("allowedDatasets");
-        if (!datasets.isArray() || datasets.size() > QueryDatasets.all().size()) throw QueryException.denied();
-        Set<String> names = new HashSet<>();
-        for (JsonNode name : datasets) {
-            if (!name.isTextual() || QueryDatasets.all().stream().noneMatch(dataset -> dataset.name().equals(name.textValue()))
-                    || !names.add(name.textValue())) throw QueryException.denied();
-        }
-        return new CatalogAccess(access(data), Set.copyOf(names));
     }
 
     private JsonNode decision(String token, String dataset) {
@@ -49,9 +33,6 @@ public class AccessClient {
         if (response.status() == 401) throw new QueryException("AUTH_REQUIRED", 401, "AIO Life 凭据已失效");
         if (response.status() >= 500) throw new QueryException("UPSTREAM_UNAVAILABLE", 503, "AIO Life 认证服务不可用");
         String code = businessCode(body);
-        if ("2001".equals(code)) {
-            throw QueryException.secondaryLock(body.path("data").path("menuPath").asText(null));
-        }
         if (response.status() != 200 || body == null || !"0".equals(code)) throw QueryException.denied();
         var data = body.path("data");
         if (!role.equals(data.path("role").asText()) || !data.path("scopes").isArray()

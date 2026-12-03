@@ -185,19 +185,11 @@ def check_boundaries(stack):
     assert request(stack.engine_url + '/graphql', {'query':'{__typename}'})[0] in [401, 403]
     assert request(stack.url + '/api/v1/datasets')[0] == 401
     body = {'query':'{timeRecordStats(where:{date:{_gte:"2026-10-01",_lt:"2026-11-01"}}){count}}'}
-    stack.locked.add(('user-a','time_record'))
-    status, data = request(stack.url + '/api/v1/queries/execute', body, 'user-a')
-    assert status == 403 and data['rscode'] == 'SECONDARY_LOCK_REQUIRED'
+    assert request(stack.url + '/api/v1/queries/execute', body, 'user-a')[0] == 200
     movie_goal = {'query': '{progress:movieRankingStats(where:{rankingListKey:{_eq:"movie_top250"}}){count}}'}
     assert stack.query(movie_goal)['progress']['count'] == '1'
     _, catalog = request(stack.url + '/api/v1/datasets', token='user-a')
-    assert 'movie_ranking' in [item['name'] for item in catalog['data']]
-    stack.locked.add(('user-a', 'movie'))
-    status, data = request(stack.url + '/api/v1/queries/execute', movie_goal, 'user-a')
-    assert status == 403 and data['rscode'] == 'SECONDARY_LOCK_REQUIRED'
-    _, catalog = request(stack.url + '/api/v1/datasets', token='user-a')
-    assert {'movie', 'movie_ranking'}.isdisjoint(item['name'] for item in catalog['data'])
-    stack.locked.clear()
+    assert {'movie', 'movie_ranking', 'income_month'}.issubset(item['name'] for item in catalog['data'])
     del stack.active_tokens['user-a']
     assert request(stack.url + '/api/v1/queries/execute', body, 'user-a')[0] == 401
     stack.active_tokens['user-a'] = USER_A
@@ -209,7 +201,7 @@ def check_boundaries(stack):
     image = os.environ.get('AIO_QUERY_CONNECTOR_IMAGE', 'aio-life-query-postgresql-connector:local')
     missing = subprocess.run(['docker','run','--rm',image],capture_output=True,text=True)
     assert missing.returncode == 64 and 'HASURA_SERVICE_TOKEN_SECRET' in missing.stderr
-    print('PASS authentication, revoked credential, secondary lock, readonly columns, timeout and fail-closed startup', flush=True)
+    print('PASS authentication, revoked credential, published datasets, readonly columns, timeout and fail-closed startup', flush=True)
 
 
 def main():

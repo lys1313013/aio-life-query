@@ -101,13 +101,7 @@ class GraphqlEndpointTest {
         verifyNoInteractions(store, audit, http);
     }
 
-    @Test void lockedDatasetIsDeniedAndRevocationAppliesToTheNextRequest() throws Exception {
-        when(access.evaluate("token")).thenThrow(QueryException.secondaryLock("/finance/income"));
-        mvc.perform(query(QUERY)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.errors[0].extensions.code").value("SECONDARY_LOCK_REQUIRED"))
-                .andExpect(jsonPath("$.errors[0].extensions.menuPath").value("/finance/income"))
-                .andExpect(jsonPath("$.data").doesNotExist());
-        verifyNoInteractions(http, audit);
+    @Test void revocationAppliesToTheNextRequest() throws Exception {
         doReturn(user).doThrow(QueryException.denied()).when(access).evaluate("token");
         mvc.perform(query(QUERY)).andExpect(status().isOk()).andExpect(jsonPath("$.data.timeRecords").isArray());
         mvc.perform(query(QUERY)).andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());

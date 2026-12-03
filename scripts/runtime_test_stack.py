@@ -66,7 +66,6 @@ class RuntimeStack:
         self.gateway_port = free_port()
         self.users = tuple(users)
         self.active_tokens = dict(zip(('user-a', 'user-b'), self.users))
-        self.locked = set()
         self.containers = []
         self.process = None
         self.auth = None
@@ -104,18 +103,11 @@ class RuntimeStack:
                 dataset = next((d for d in metadata.DATASETS if d['name'] == name), None)
                 if not user:
                     status, output = 401, {'code': 401, 'message': 'fixture credential rejected'}
-                elif (token, name) in stack.locked:
-                    status, output = 200, {'code': 2001, 'data': {'menuPath': '/query/workbench'}}
                 else:
                     role, scope = (dataset['role'], dataset['scope']) if dataset else ('ai_query_catalog', 'query.catalog')
                     status, output = 200, {'code': 0, 'data': {'userId': user, 'appId': 'aio-life-query',
                         'credentialId': 'a' * 32, 'credentialType': 'login', 'expiresAt': int(time.time()) + 3600,
                         'role': role, 'scopes': [scope]}}
-                    if name == 'catalog':
-                        output['data']['allowedDatasets'] = [
-                            item['name'] for item in metadata.DATASETS
-                            if not item.get('accessDataset') and (token, item['name']) not in stack.locked
-                        ]
                 content = json.dumps(output).encode()
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')

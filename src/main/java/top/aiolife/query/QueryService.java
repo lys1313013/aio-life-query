@@ -38,12 +38,10 @@ public class QueryService {
             audit(user, "CATALOG_READ", dataset);
             return describe(dataset);
         }
-        var catalog = access.evaluateCatalog(token);
-        var user = catalog.access();
+        var user = access.evaluate(token, "catalog");
         store.rate(user.userId());
         var available = new ArrayList<Object>();
         for (var dataset : QueryDatasets.all()) {
-            if (!catalog.allowedDatasets().contains(dataset.accessDataset())) continue;
             available.add(Map.of("name", dataset.name(), "title", QueryModelMetadata.title(dataset.name()), "description", dataset.description(),
                     "capabilities", List.of("details", "aggregate")));
         }
