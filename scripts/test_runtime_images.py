@@ -54,6 +54,32 @@ def fixture():
             lines.append('INSERT INTO ' + dataset['name'] + '(' + ','.join(f['column'] for f in dataset['fields'].values())
                          + ') VALUES (' + ','.join(values) + ');')
     lines += [
+        """
+ALTER TABLE movie ADD COLUMN platform VARCHAR(32), ADD COLUMN external_key VARCHAR(128);
+CREATE TABLE ranking_list(id BIGINT PRIMARY KEY, publisher_code VARCHAR(32), list_key VARCHAR(64), edition_key VARCHAR(64), is_deleted SMALLINT);
+CREATE TABLE ranking_list_item(ranking_list_id BIGINT, creative_work_id BIGINT, rank INTEGER, is_deleted SMALLINT);
+CREATE TABLE creative_work(id BIGINT PRIMARY KEY, platform VARCHAR(32), resource_type VARCHAR(32), external_key VARCHAR(128), title VARCHAR(255), is_deleted SMALLINT);
+INSERT INTO ranking_list VALUES (1,'douban','movie_top250','current',0),(2,'douban','movie_top250','prior',0),
+ (3,'douban','movie_awards','current',0),(4,'journal','movie_top250','current',0),
+ (5,'douban','movie_awards','retired',1);
+INSERT INTO creative_work VALUES
+ (30001,'douban','movie_subject','30001','Film A',0),(30002,'douban','movie_subject','30002','Film B',0),
+ (30003,'douban','movie_subject','30003','Film C',0),(30004,'douban','movie_subject','30004','Film D',0),
+ (30005,'douban','movie_subject','30005','Film E',1),(30006,'douban','movie_subject','30006','Film F',0),
+ (30007,'other','movie_subject','30007','Film G',0);
+INSERT INTO ranking_list_item VALUES (1,30001,1,0),(1,30002,2,0),(1,30003,3,0),
+ (1,30004,4,1),(1,30005,5,0),(2,30006,6,0),(1,30007,7,0),
+ (3,30001,1,0),(3,30006,2,0),(4,30006,1,0),(5,30001,1,0);
+UPDATE movie SET platform='douban', external_key=CASE WHEN user_id=101 AND is_deleted=0 THEN '30001' ELSE '30002' END;
+UPDATE movie SET finish_date=NULL WHERE user_id=101 AND is_deleted=0;
+INSERT INTO movie(id,title,type,user_id,is_deleted,create_time,update_time,platform,external_key,status) VALUES
+ (30101,'Unfinished',1,101,0,'2012-01-01','2012-01-01','douban','30003','in_progress'),
+ (30102,'Dropped from ranking',1,101,0,'2012-01-01','2012-01-01','douban','30004','completed'),
+ (30103,'Deleted work',1,101,0,'2012-01-01','2012-01-01','douban','30005','completed'),
+ (30104,'Prior edition',1,101,0,'2012-01-01','2012-01-01','douban','30006','completed'),
+ (30105,'Other provider',1,101,0,'2012-01-01','2012-01-01','other','30002','completed'),
+ (30106,'Unsupported work source',1,101,0,'2012-01-01','2012-01-01','other','30007','completed');
+""",
         'CREATE TABLE time_tracker_category(id BIGINT PRIMARY KEY,user_id BIGINT,template_id BIGINT,name VARCHAR(100),is_deleted SMALLINT);',
         "INSERT INTO time_tracker_category VALUES(1,NULL,NULL,'公共分类',0),(2,101,1,'休息',0),(3,102,1,'学习',0);",
         'CREATE TABLE user_dict_data(id BIGINT PRIMARY KEY,user_id BIGINT,template_id BIGINT,dict_type VARCHAR(80),dict_label VARCHAR(100),is_readonly SMALLINT,is_deleted SMALLINT);',
@@ -68,6 +94,8 @@ def fixture():
 
 
 def where(dataset):
+    if not dataset['rangeFields']:
+        return 'rankingListKey:{_eq:"movie_top250"}'
     return dataset['rangeFields'][0] + ':{_gte:"2026-10-01",_lt:"2026-11-01"}'
 
 
@@ -98,9 +126,12 @@ def check_rows(stack):
         assert all(row['userId'] == USER_B for row in other)
         if not dataset.get('nativeSql'):
             assert rows[0]['id'] in ['9007199254740993', '9007199254740994']
+        if dataset['name'] == 'movie_ranking':
+            assert [row['id'] for row in rows] == ['30001'] and [row['id'] for row in other] == ['30002']
         stats = '{' + dataset['statsRoot'] + '(where:{' + where(dataset) + '}){count}}'
         assert stack.query({'query': stats})[dataset['statsRoot']]['count'] == str(expected)
-        empty = stats.replace('2026-10-01', '2099-10-01').replace('2026-11-01', '2099-11-01')
+        empty = (stats.replace('2026-10-01', '2099-10-01').replace('2026-11-01', '2099-11-01')
+                 if dataset['rangeFields'] else stats.replace('movie_top250', 'missing_ranking'))
         assert stack.query({'query': empty})[dataset['statsRoot']]['count'] == '0'
         for field in dataset['aggregateFields']:
             empty_sum = empty.replace('{count}', '{value:' + field + '{total:sum max min}}')
@@ -130,16 +161,35 @@ def check_relations_and_money(stack):
     print('PASS category/type overrides, relationships, exact money, monthly income and target metrics', flush=True)
 
 
+def check_movie_rankings(stack):
+    stack.reset_rates()
+    stats_query = 'query Ranking($key:String!){progress:movieRankingStats(where:{rankingListKey:{_eq:$key}}){count}}'
+    assert stack.query({'query': stats_query, 'variables': {'key': 'movie_top250'}})['progress']['count'] == '1'
+    assert stack.query({'query': stats_query, 'variables': {'key': 'movie_awards'}})['progress']['count'] == '2'
+    for qualifier in ['editionKey:{_eq:"prior"}', 'publisherCode:{_eq:"journal"}']:
+        query = '{movieRankingEntries(where:{rankingListKey:{_eq:"movie_top250"},' + qualifier + '}){id}}'
+        assert stack.query({'query': query})['movieRankingEntries'] == [{'id': '30006'}]
+    deleted = '{movieRankingStats(where:{rankingListKey:{_eq:"movie_awards"},editionKey:{_eq:"retired"}}){count}}'
+    assert stack.query({'query': deleted})['movieRankingStats']['count'] == '0'
+    status, model = request(stack.url + '/api/v1/datasets/movie_ranking', token='user-a')
+    assert status == 200 and stack.query({'query': model['data']['queryExample']})['movieRankingEntries'] == [{'id': '30001'}]
+    for invalid in ['{movieRankingStats(where:{}){count}}', '{watchedMovieTop250Stats(where:{}){count}}']:
+        status, result = request(stack.url + '/graphql', {'query': invalid}, 'user-a')
+        assert status == 400, result
+    print('PASS reusable movie rankings, required list key, publisher and edition defaults, explicit overrides and executable example', flush=True)
+
+
 def check_boundaries(stack):
     stack.reset_rates()
     assert request(stack.connector_url + '/schema')[0] == 401
     assert request(stack.engine_url + '/graphql', {'query':'{__typename}'})[0] in [401, 403]
     assert request(stack.url + '/api/v1/datasets')[0] == 401
     body = {'query':'{timeRecordStats(where:{date:{_gte:"2026-10-01",_lt:"2026-11-01"}}){count}}'}
-    stack.locked.add(('user-a','time_record'))
-    status, data = request(stack.url + '/api/v1/queries/execute', body, 'user-a')
-    assert status == 403 and data['rscode'] == 'SECONDARY_LOCK_REQUIRED'
-    stack.locked.clear()
+    assert request(stack.url + '/api/v1/queries/execute', body, 'user-a')[0] == 200
+    movie_goal = {'query': '{progress:movieRankingStats(where:{rankingListKey:{_eq:"movie_top250"}}){count}}'}
+    assert stack.query(movie_goal)['progress']['count'] == '1'
+    _, catalog = request(stack.url + '/api/v1/datasets', token='user-a')
+    assert {'movie', 'movie_ranking', 'income_month'}.issubset(item['name'] for item in catalog['data'])
     del stack.active_tokens['user-a']
     assert request(stack.url + '/api/v1/queries/execute', body, 'user-a')[0] == 401
     stack.active_tokens['user-a'] = USER_A
@@ -151,7 +201,7 @@ def check_boundaries(stack):
     image = os.environ.get('AIO_QUERY_CONNECTOR_IMAGE', 'aio-life-query-postgresql-connector:local')
     missing = subprocess.run(['docker','run','--rm',image],capture_output=True,text=True)
     assert missing.returncode == 64 and 'HASURA_SERVICE_TOKEN_SECRET' in missing.stderr
-    print('PASS authentication, revoked credential, secondary lock, readonly columns, timeout and fail-closed startup', flush=True)
+    print('PASS authentication, revoked credential, published datasets, readonly columns, timeout and fail-closed startup', flush=True)
 
 
 def main():
@@ -159,8 +209,9 @@ def main():
         check_schema(stack)
         check_rows(stack)
         check_relations_and_money(stack)
+        check_movie_rankings(stack)
         check_boundaries(stack)
-        (stack.base / 'result.json').write_text(json.dumps({'result':'passed','datasets':7,'identities':[USER_A,USER_B],'productionDataUsed':False}) + '\n')
+        (stack.base / 'result.json').write_text(json.dumps({'result':'passed','datasets':len(metadata.DATASETS),'identities':[USER_A,USER_B],'productionDataUsed':False}) + '\n')
         print('PASS formal runtime release acceptance; evidence: ' + str(stack.base), flush=True)
 
 

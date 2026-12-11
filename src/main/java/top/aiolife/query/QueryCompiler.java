@@ -140,10 +140,20 @@ public class QueryCompiler {
             for (Argument argument : root.getArguments()) {
                 if (args.put(argument.getName(), value(argument.getValue(), variables)) != null) throw QueryException.invalid();
             }
-            JsonNode where = args.get("where");
+            if (!(args.get("where") instanceof ObjectNode where)) throw QueryException.invalid();
             Set<String> filters = new HashSet<>(dataset.fields().keySet());
             filters.addAll(dataset.relations().keySet());
-            requireObject(where, filters);
+            dataset.requiredEqualityFilters().forEach(field -> {
+                if (!where.path(field).has("_eq")) {
+                    throw new QueryException("QUERY_UNSUPPORTED", 400, "where 必须提供 " + field + "._eq");
+                }
+            });
+            dataset.equalityFilterDefaults().forEach((field, defaultValue) -> {
+                if (!where.has(field)) where.putObject(field).put("_eq", defaultValue);
+            });
+            if (!dataset.rangeFields().isEmpty() || !where.isEmpty()) {
+                requireObject(where, filters);
+            }
             dataset.relations().forEach((key, relation) -> {
                 if (!where.has(key)) return;
                 var condition = where.get(key);
@@ -189,7 +199,7 @@ public class QueryCompiler {
                     if ("STATUS".equals(field.kind()) && !Set.of("not_started", "in_progress", "completed", "on_hold").contains(literal)) throw new QueryException("QUERY_UNSUPPORTED", 400, "status._eq 仅支持 not_started/in_progress/completed/on_hold");
                 }
             }
-            if (!bounded) throw new QueryException("QUERY_UNSUPPORTED", 400, "where 必须为 rangeFields 中至少一个日期字段提供 _gte/_lt 半开区间，最长 366 天");
+            if (!bounded && !dataset.rangeFields().isEmpty()) throw new QueryException("QUERY_UNSUPPORTED", 400, "where 必须为 rangeFields 中至少一个日期字段提供 _gte/_lt 半开区间，最长 366 天");
             ObjectNode normalized = json.createObjectNode().set("where", where);
             int limit = 1;
             String definitions = "$where: " + dataset.boolType() + "!";
@@ -208,7 +218,7 @@ public class QueryCompiler {
                         order.add(item);
                     }
                 }
-                if (order.isEmpty()) order.addObject().put(dataset.rangeFields().getFirst(), "Desc");
+                if (order.isEmpty() && !dataset.rangeFields().isEmpty()) order.addObject().put(dataset.rangeFields().getFirst(), "Desc");
                 boolean hasId = false;
                 for (var item : order) if (item.has("id")) hasId = true;
                 if (!hasId) order.addObject().put("id", "Asc");

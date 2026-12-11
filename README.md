@@ -1,6 +1,6 @@
 # AIO Life Query
 
-AIO Life 的独立只读查询服务，使用 Java 21、Spring Boot 4.2.0、Hasura v3 和 PostgreSQL Connector。提供 REST、GraphQL HTTP 与 MCP 入口，查询当前用户的时迹、运动、阅读、影视、视频、活动记录及月收入汇总；支持明细、汇总及时迹分类关系，不接收原始 SQL，不提供写入或大模型调用。
+AIO Life 的独立只读查询服务，使用 Java 21、Spring Boot 4.2.0、Hasura v3 和 PostgreSQL Connector。提供 REST、GraphQL HTTP 与 MCP 入口，查询当前用户的时迹、运动、阅读、影视、豆瓣电影 Top 250 已看作品、视频、活动记录及月收入汇总；支持明细、汇总及时迹分类关系，不接收原始 SQL，不提供写入或大模型调用。
 
 本仓库与 [aio-life-server](https://github.com/lys1313013/aio-life-server) 独立维护。用户身份和业务权限由配套后端校验，业务数据由 Connector 使用只读账号读取。
 
@@ -94,7 +94,7 @@ sequenceDiagram
 ```
 
 - REST、GraphQL 和 MCP 的身份仅来自 `Authorization: Bearer ...`。用户使用现有登录 Token 或 API Key，不能通过参数、角色或 `X-Hasura-*` 请求头指定身份。
-- 网关实时调用 `POST /api/internal/query/access/check-token`，不解析 JWT、不缓存认证结果、不读取后端 Redis 登录会话。后端同时检查 `/mcp/tools` 及数据集对应业务的二级锁；目录请求一次取得可见数据集集合，其余请求仍按目标数据集单独鉴权。无权限的数据集不出现在目录中，直接描述或执行也会拒绝。
+- 网关实时调用 `POST /api/internal/query/access/check-token`，不解析 JWT、不缓存认证结果、不读取后端 Redis 登录会话。后端核验凭据及账号归属。目录授权后展示全部已发布数据集，描述和执行按数据集分配固定只读角色，数据始终按账号过滤。Web 与移动端的页面锁独立生效。
 - 执行票据存入现有 Redis，绑定用户、数据集和发布版本，有效期最多 30 秒且不超过原凭据有效期，原子消费一次。Webhook 和返回结果前不再远程鉴权；退出、撤销凭据或重新锁定阻止后续请求，已经获准的在途查询可以完成。
 - 明细和汇总都受 `user_id = 当前用户 AND is_deleted = 0` 约束。查询中的 `userId`、`isDeleted` 只是与行权限取交集的筛选条件。PostgreSQL 账号仅允许白名单列 SELECT，Connector 不生成写入 procedures，不接受请求级连接地址覆盖；网关不开放 mutation 或 explain。
 - 没有结果缓存；依赖、结果校验或审计失败时拒绝返回成功，不返回 Hasura 部分数据。内部接口和基础设施不能作为公网查询入口。
@@ -110,7 +110,7 @@ sequenceDiagram
 | `POST /graphql` | 受限 GraphQL HTTP，响应为 `data` / `errors` / `extensions` |
 | `POST /mcp` | 无持久会话的 MCP Streamable HTTP |
 
-REST 使用 `{ "rscode": "0", "result": null, "data": ... }`，与业务后端的数字 `code` 协议不同。失败同时使用 HTTP 状态与稳定错误码，如 `AUTH_REQUIRED`、`ACCESS_DENIED`、`SECONDARY_LOCK_REQUIRED`、`SCHEMA_CHANGED`、`QUERY_LIMIT_EXCEEDED`、`UPSTREAM_QUERY_FAILED`。不要仅根据 HTTP 200 判断业务或 MCP 工具执行成功。
+REST 使用 `{ "rscode": "0", "result": null, "data": ... }`，与业务后端的数字 `code` 协议不同。失败同时使用 HTTP 状态与稳定错误码，如 `AUTH_REQUIRED`、`ACCESS_DENIED`、`SCHEMA_CHANGED`、`QUERY_LIMIT_EXCEEDED`、`UPSTREAM_QUERY_FAILED`。不要仅根据 HTTP 200 判断业务或 MCP 工具执行成功。
 
 以下请求要求调用环境安全注入 `AIO_LIFE_TOKEN`，可以是登录 Token 或 API Key；`AIO_QUERY_URL` 是网关地址：
 
@@ -140,7 +140,7 @@ curl "$AIO_QUERY_URL/graphql" \
   --data-binary @examples/graphql-query.json
 ```
 
-成功时 `data` 包含根字段结果，`extensions` 包含 `queryId`、数据集、版本、行数与执行时间。失败时使用 `errors[].extensions.code`；二级锁错误可附带 `errors[].extensions.menuPath`，供客户端通过正常流程解锁对应站内模块，不返回部分数据。仅支持 POST JSON；SDL 通过带鉴权的数据集描述接口获取，不提供内省。
+成功时 `data` 包含根字段结果，`extensions` 包含 `queryId`、数据集、版本、行数与执行时间。失败时使用 `errors[].extensions.code`，失败时不返回部分数据。仅支持 POST JSON；SDL 通过带鉴权的数据集描述接口获取，不提供内省。
 
 ### MCP
 
@@ -172,7 +172,7 @@ HTTP 工具请求见 [mcp-tools-call.json](examples/mcp-tools-call.json)，发�
 
 ## 当前数据集
 
-配套 Web 提供查询工作台和数据模型页面，接入方式见[页面说明](https://github.com/lys1313013/aio-life-front/blob/main/docs/data-query.md)。数据集描述接口还返回 `title/typeName/root/statsRoot`、字段 `label/graphqlType/nullable/sortable/aggregateFunctions/distinctFunctions` 和公开 `relations`；这些能力均从发布白名单派生，不暴露物理表、派生 SQL 或内部关系键。REST 二级锁错误附带 `menuPath`，供现有解锁流程使用。
+配套 Web 提供查询工作台和数据模型页面，接入方式见[页面说明](https://github.com/lys1313013/aio-life-front/blob/main/docs/data-query.md)。数据集描述接口还返回 `title/typeName/root/statsRoot`、字段 `label/graphqlType/nullable/sortable/aggregateFunctions/distinctFunctions` 和公开 `relations`；这些能力均从发布白名单派生，不暴露物理表、派生 SQL 或内部关系键。
 
 2026-11-16：活动数据集使用当前 `event_record` 表及日期字段 `eventDate`；阅读、影视和视频已移除旧 `fileId`/`coverFileId` 字段，图片关联由业务文件绑定接口负责。
 
@@ -186,13 +186,14 @@ HTTP 工具请求见 [mcp-tools-call.json](examples/mcp-tools-call.json)，发�
 | `exercise_record` | `exercise` | `exercise-record-v3` | `exerciseRecords` / `exerciseRecordStats` | `exerciseDate` |
 | `read_record` | `reading` | `read-record-v5` | `readRecords` / `readRecordStats` | `createdAt`、`startDate`、`finishDate` |
 | `movie` | `movie` | `movie-v5` | `movies` / `movieStats` | `createdAt`、`startDate`、`finishDate` |
+| `movie_ranking` | `movie_ranking` | `movie-ranking-v1` | `movieRankingEntries` / `movieRankingStats` | 无 |
 | `b_video` | `video` | `b-video-v5` | `bVideos` / `bVideoStats` | `createdAt`、`lastWatched` |
 | `income_month` | `income` | `income-month-v2` | `incomeMonths` / `incomeMonthStats` | `month`（自然月第一天） |
 | `event_record` | `event` | `event-record-v1` | `eventRecords` / `eventRecordStats` | `eventDate` |
 
-每次查询至少为一个范围字段提供 `_gte` / `_lt` 半开区间，最长 366 天。日期使用 `YYYY-MM-DD`；DATETIME 还接受无时区的 `YYYY-MM-DDTHH:mm:ss`，按数据库本地时间比较。按 `finishDate` 与按 `createdAt` 查询含义不同，范围条件不会自动应用到其他日期字段。
+有日期范围字段的数据集每次至少为其中一个字段提供 `_gte` / `_lt` 半开区间，最长 366 天。日期使用 `YYYY-MM-DD`；DATETIME 还接受无时区的 `YYYY-MM-DDTHH:mm:ss`，按数据库本地时间比较。按 `finishDate` 与按 `createdAt` 查询含义不同，范围条件不会自动应用到其他日期字段。`movie_ranking` 覆盖全部观看历史，需用 `rankingListKey._eq` 指定榜单。
 
-每个查询只允许一个操作、一个根字段。支持已发布字段的别名、变量、筛选和排序；不支持 fragment、directive、内省、mutation、subscription、批量请求、逻辑 OR、`groupBy`、模糊搜索或任意跨表查询。明细使用 `limit/offset` 分页，默认按第一个范围字段降序，未指定 ID 排序时追加 `id: Asc`。
+每个查询只允许一个操作、一个根字段。支持已发布字段的别名、变量、筛选和排序；不支持 fragment、directive、内省、mutation、subscription、批量请求、逻辑 OR、`groupBy`、模糊搜索或任意跨表查询。明细使用 `limit/offset` 分页，默认按第一个范围字段降序，没有范围字段时默认按 `id` 升序。未指定 ID 排序时追加 `id: Asc`。
 
 | 限制 | 当前值 |
 | --- | --- |
@@ -214,6 +215,10 @@ HTTP 工具请求见 [mcp-tools-call.json](examples/mcp-tools-call.json)，发�
 分类名称按当前用户覆盖后的有效名称匹配，同名分类均可匹配；公共分类保留公共 ID。停用分类保留历史元数据，删除、缺失或其他用户私有分类返回 `category: null`。关系来自 [relationships.json](src/main/resources/relationships.json) 和[固定派生 SQL](connector/time-record-category.sql)，无需创建数据库视图，没有独立公开根查询。
 
 目标自定义查询的三个配置示例为 [俯卧撑](examples/goal-pushups.json)、[零点在睡觉](examples/goal-sleep.json)、[最高单月工资](examples/goal-salary.json)。这些是业务目标请求，使用 `progressQuery` 等字段，不能直接发到 `/graphql`；预览与刷新通过业务后端完成。完整契约见[共同文档](https://github.com/lys1313013/aio-life/blob/main/docs/目标自定义查询进度.md)。运行 `python3 scripts/test_goal_progress.py` 可对隔离 PostgreSQL / Hasura / Connector 及业务目标保存刷新进行联合验收；使用本地授权桩，不代表生产鉴权验收。
+
+`movie_ranking` 数据集沿用影视 `movie.read` 权限，支持用户已完成观看的豆瓣影视作品。单个榜单期次内每部作品只计一次，未填看完日期也计入。`publisherCode._eq` 默认是 `douban`，`editionKey._eq` 默认是 `current`，可显式指定其他发布方或期次。Top 250 目标填写 `query { progress: movieRankingStats(where: { rankingListKey: { _eq: "movie_top250" } }) { count } }`，取值路径为 `progress.count`。
+
+升级需重新生成元数据并更新网关、Hasura 和 Connector。已执行过 [Top 250 增量列级授权](deploy/grant-movie-top250.sql) 的环境可沿用原授权。升级后将已有 Top 250 目标的查询替换为上面的写法，执行预览并保存。
 
 ### 按运动类型、收入类型名称查询
 

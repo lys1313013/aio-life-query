@@ -21,13 +21,13 @@ class DatasetAccessClientTest {
     private Map<String,Object> decision(String role,String scope) {
         return Map.of("userId","9007199254740993","appId","aio-life-query","role",role,"scopes",List.of(scope),"credentialId","a".repeat(32),"credentialType","login","expiresAt",Long.MAX_VALUE);
     }
-    @ParameterizedTest @ValueSource(strings={"exercise_record","read_record","movie","b_video","event_record"})
+    @ParameterizedTest @ValueSource(strings={"exercise_record","read_record","movie","movie_ranking","b_video","event_record"})
     void roleAndScopeMustMatchTheRequestedDataset(String name) {
         var dataset=QueryDatasets.named(name);
         {
             var body=json.createObjectNode().put("code",0);
             body.set("data",json.valueToTree(decision(dataset.role(),dataset.scope())));
-            when(http.post(any(),anyMap(),eq(Map.of("dataset",name)),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,body));
+            when(http.post(any(),anyMap(),eq(Map.of("dataset",dataset.accessDataset())),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,body));
             assertEquals("9007199254740993",client.evaluate("token",name).userId());
             body.set("data",json.valueToTree(decision("ai_time_reader","time.read")));
             assertThrows(QueryException.class,()->client.evaluate("token",name));
@@ -41,6 +41,6 @@ class DatasetAccessClientTest {
             assertThrows(QueryException.class,()->client.evaluate("token","movie"));
         }
         when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,json.readTree("{\"code\":2001}")));
-        assertEquals("SECONDARY_LOCK_REQUIRED",assertThrows(QueryException.class,()->client.evaluate("token","movie")).code());
+        assertEquals("ACCESS_DENIED",assertThrows(QueryException.class,()->client.evaluate("token","movie")).code());
     }
 }

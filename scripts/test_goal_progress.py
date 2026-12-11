@@ -78,7 +78,7 @@ UPDATE time_record SET is_deleted=1 WHERE id=109;
 """)
     # 只在本脚本新建的隔离 PostgreSQL 中加载当前表定义和模拟账号。
     schema = (SERVER / 'sql/migrations/V20261110_01__postgresql_schema.sql').read_text()
-    goal_sql = re.search(r'CREATE TABLE "goal" \(.*?\n \);', schema, re.S).group()
+    goal_sql = re.search(r'CREATE TABLE "goal" \(.*?\n[ \t]*\);', schema, re.S).group()
     runner.docker('exec', '-i', postgres, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'aio_life',
                   sql=goal_sql.replace(' COLLATE aio_unicode_ci', '') + "\nINSERT INTO goal(id,user_id,title,target_value,current_value) VALUES(8000,101,'migration-fixture',40,26);\nCREATE TABLE sys_user (id BIGINT PRIMARY KEY,is_deleted SMALLINT DEFAULT 0); INSERT INTO sys_user(id) VALUES(101),(102);")
     port = runner.docker('port', postgres, '5432').rsplit(':',1)[1]

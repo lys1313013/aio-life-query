@@ -46,23 +46,18 @@ class LifeDatasetServiceTest {
         assertThrows(QueryException.class,()->service.execute("token",request(dataset,"id")));
     }
 
-    @Test void lockedDatasetIsOmittedFromCatalogWithoutHidingOtherBusinesses() {
-        when(access.evaluateCatalog("token")).thenReturn(new AccessClient.CatalogAccess(user,
-                QueryDatasets.all().stream().map(QueryDatasets.Dataset::name).filter(name -> !name.equals("movie"))
-                        .collect(java.util.stream.Collectors.toSet())));
+    @Test void catalogReturnsEveryPublishedDatasetAfterOneCredentialCheck() {
         when(access.evaluate("token", "catalog")).thenReturn(user);
-        when(access.evaluate("token","movie")).thenThrow(new QueryException("SECONDARY_LOCK_REQUIRED",403,"fixture"));
-        var catalog=json.valueToTree(service.catalog("token",null));
-        assertEquals(6,catalog.size());
-        verify(access).evaluateCatalog("token");
+        var catalog = json.valueToTree(service.catalog("token", null));
+        assertEquals(QueryDatasets.all().size(), catalog.size());
+        assertTrue(catalog.findValuesAsText("name").containsAll(java.util.List.of("movie", "movie_ranking", "income_month")));
+        verify(access).evaluate("token", "catalog");
         verifyNoMoreInteractions(access);
-        for(var entry:catalog) {
-            assertNotEquals("movie",entry.path("name").asText());
+        for (var entry : catalog) {
             assertFalse(entry.has("graphqlSdl"));
             assertFalse(entry.has("fields"));
             assertTrue(entry.has("description"));
         }
-        assertThrows(QueryException.class,()->service.catalog("token","movie"));
     }
 
     @Test void describeProvidesOnlyTheSelectedSchemaAndExecutableConstraints() {

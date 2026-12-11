@@ -38,12 +38,10 @@ public class QueryService {
             audit(user, "CATALOG_READ", dataset);
             return describe(dataset);
         }
-        var catalog = access.evaluateCatalog(token);
-        var user = catalog.access();
+        var user = access.evaluate(token, "catalog");
         store.rate(user.userId());
         var available = new ArrayList<Object>();
         for (var dataset : QueryDatasets.all()) {
-            if (!catalog.allowedDatasets().contains(dataset.name())) continue;
             available.add(Map.of("name", dataset.name(), "title", QueryModelMetadata.title(dataset.name()), "description", dataset.description(),
                     "capabilities", List.of("details", "aggregate")));
         }
@@ -65,8 +63,11 @@ public class QueryService {
                 "maxOrderBy", 3, "maxRoots", 1, "maxOperations", 1, "maxQueryBytes", 32768));
         output.put("unsupported", List.of("fragment", "directive", "introspection", "mutation",
                 "subscription", "OR", "groupBy", "fuzzySearch"));
-        output.put("rangeSemantics", "rangeFields 中至少一个字段必须有 _gte（含）/_lt（不含）；日期 YYYY-MM-DD，本地时间不带时区，最长 366 天");
-        output.put("defaultOrder", dataset.rangeFields().getFirst() + " Desc, id Asc");
+        boolean dateRangeRequired = !dataset.rangeFields().isEmpty();
+        output.put("rangeSemantics", dateRangeRequired
+                ? "rangeFields 中至少一个字段必须有 _gte（含）/_lt（不含）；日期 YYYY-MM-DD，本地时间不带时区，最长 366 天"
+                : "该数据集无需日期范围");
+        output.put("defaultOrder", dateRangeRequired ? dataset.rangeFields().getFirst() + " Desc, id Asc" : "id Asc");
         var fields = new LinkedHashMap<String, Object>();
         dataset.fields().forEach((name, field) -> {
             fields.put(name, QueryModelMetadata.field(dataset.name(), name, field,

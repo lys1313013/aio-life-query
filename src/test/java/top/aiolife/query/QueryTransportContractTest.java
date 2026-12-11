@@ -67,11 +67,6 @@ class QueryTransportContractTest {
         when(access.evaluate(TOKEN)).thenThrow(QueryException.denied());
         rest.perform(restRequest(json, EXECUTE_PATH, Map.of("query", QUERY)))
                 .andExpect(status().isForbidden());
-        doThrow(QueryException.secondaryLock("/query/workbench")).when(access).evaluate(TOKEN);
-        rest.perform(restRequest(json, EXECUTE_PATH, Map.of("query", QUERY)))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.rscode").value("SECONDARY_LOCK_REQUIRED"))
-                .andExpect(jsonPath("$.menuPath").value("/query/workbench"));
         doReturn(user).when(access).evaluate(TOKEN);
 
         assertMinimalMcpRequest(service, json);
