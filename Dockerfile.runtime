@@ -1,5 +1,5 @@
 # CI 使用已通过测试的 JAR；只构建并发布 linux/amd64 镜像。
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 RUN apk add --no-cache tzdata \
     && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
     && echo "Asia/Shanghai" > /etc/timezone \
@@ -8,7 +8,10 @@ RUN apk add --no-cache tzdata \
     && mkdir -p /app/audit \
     && chown app:app /app /app/audit
 WORKDIR /app
-COPY --chown=app:app app.jar app.jar
+COPY --chown=10001:10001 extracted/dependencies/ ./
+COPY --chown=10001:10001 extracted/spring-boot-loader/ ./
+COPY --chown=10001:10001 extracted/snapshot-dependencies/ ./
+COPY --link --chown=10001:10001 extracted/application/ ./
 USER 10001:10001
 ENV TZ=Asia/Shanghai \
     AIO_QUERY_AUDIT_DIRECTORY=/app/audit \
