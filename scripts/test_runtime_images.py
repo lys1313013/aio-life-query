@@ -190,7 +190,11 @@ def check_boundaries(stack):
     assert stack.query(movie_goal)['progress']['count'] == '1'
     _, catalog = request(stack.url + '/api/v1/datasets', token='user-a')
     assert {'movie', 'movie_ranking', 'income_month'}.issubset(item['name'] for item in catalog['data'])
+    status, overview = request(stack.url + '/api/v1/model-overview', token='user-a')
+    assert status == 200
+    assert [model['name'] for model in overview['data']] == [model['name'] for model in catalog['data']]
     del stack.active_tokens['user-a']
+    assert request(stack.url + '/api/v1/model-overview', token='user-a')[0] == 401
     assert request(stack.url + '/api/v1/queries/execute', body, 'user-a')[0] == 401
     stack.active_tokens['user-a'] = USER_A
     for sql in ['UPDATE time_record SET duration_minutes=duration_minutes WHERE false', 'SELECT password FROM sys_user']:

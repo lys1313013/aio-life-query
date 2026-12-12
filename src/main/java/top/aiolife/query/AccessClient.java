@@ -4,7 +4,9 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 @Component
 public class AccessClient {
@@ -16,14 +18,29 @@ public class AccessClient {
     public Access evaluate(String token) { return evaluate(token, "time_record"); }
 
     public Access evaluate(String token, String dataset) {
-        return access(decision(token, dataset));
-    }
-
-    private JsonNode decision(String token, String dataset) {
         var definition = "catalog".equals(dataset) ? null : QueryDatasets.named(dataset);
         String role = definition == null ? "ai_query_catalog" : definition.role();
         String scope = definition == null ? "query.catalog" : definition.scope();
-        String accessDataset = definition == null ? dataset : definition.accessDataset();
+        var data = decision(token, definition == null ? dataset : definition.accessDataset(), role);
+        if (data.path("scopes").size() != 1 || !scope.equals(data.path("scopes").get(0).textValue())) {
+            throw QueryException.denied();
+        }
+        return access(data);
+    }
+
+    public record ModelAccess(Access user, Set<String> scopes) {}
+
+    public ModelAccess modelAccess(String token) {
+        var data = decision(token, "model_overview", "ai_query_model_overview");
+        var scopes = new HashSet<String>();
+        for (JsonNode scope : data.path("scopes")) {
+            if (!scope.isTextual() || scope.textValue().isBlank()) throw QueryException.denied();
+            scopes.add(scope.textValue());
+        }
+        return new ModelAccess(access(data), Set.copyOf(scopes));
+    }
+
+    private JsonNode decision(String token, String accessDataset, String role) {
         if (token == null || token.isEmpty() || token.length() > 4096 || !token.matches("[!-~]+")) {
             throw new QueryException("AUTH_REQUIRED", 401, "需要 AIO Life 登录 Token 或 API Key");
         }
@@ -36,7 +53,6 @@ public class AccessClient {
         if (response.status() != 200 || body == null || !"0".equals(code)) throw QueryException.denied();
         var data = body.path("data");
         if (!role.equals(data.path("role").asText()) || !data.path("scopes").isArray()
-                || data.path("scopes").size() != 1 || !scope.equals(data.path("scopes").get(0).asText())
                 || !data.path("userId").asText().matches("[0-9]{1,19}")
                 || !"aio-life-query".equals(data.path("appId").asText())
                 || !data.path("credentialId").asText().matches("[a-f0-9]{32}")

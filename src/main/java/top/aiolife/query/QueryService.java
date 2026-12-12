@@ -49,6 +49,17 @@ public class QueryService {
         return available;
     }
 
+    public Object modelOverview(String token) {
+        var grant = access.modelAccess(token);
+        var user = grant.user();
+        store.rate(user.userId());
+        var models = QueryDatasets.all().stream()
+                .filter(dataset -> grant.scopes().contains(dataset.scope()))
+                .map(QueryModelMetadata::overview).toList();
+        audit.write(UUID.randomUUID().toString(), user, "MODEL_OVERVIEW_READ", null, models.size(), "catalog");
+        return models;
+    }
+
     private Object describe(QueryDatasets.Dataset dataset) {
         var output = new LinkedHashMap<String, Object>();
         output.put("name", dataset.name()); output.put("domain", dataset.domain());

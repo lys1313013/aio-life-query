@@ -104,6 +104,7 @@ sequenceDiagram
 | 接口 | 用途与响应 |
 | --- | --- |
 | `GET /api/v1/datasets` | 发现当前用户可用数据集 |
+| `GET /api/v1/model-overview` | 模型页总览，一次向后端获取可描述模型的授权范围，返回图谱、搜索与摘要所需字段 |
 | `GET /api/v1/datasets/{name}` | 读取 SDL、字段语义、版本、范围与限制 |
 | `POST /api/v1/queries/validate` | 预检查询；执行时仍重新授权 |
 | `POST /api/v1/queries/execute` | 同步执行明细或汇总 |
@@ -178,7 +179,7 @@ HTTP 工具请求见 [mcp-tools-call.json](examples/mcp-tools-call.json)，发�
 
 2026-11-17：`event_record.event_date` 由 `timestamp` 改为 `date`，`eventDate` 按 `YYYY-MM-DD` 参与范围筛选，不再接受带时分秒的值。
 
-完整字段、类型和语义以 [datasets.json](src/main/resources/datasets.json) 及描述接口返回的 SDL 为准，避免在客户端硬编码字段目录。
+完整字段、类型和语义以 [datasets.json](src/main/resources/datasets.json) 及描述接口返回的 SDL 为准，避免在客户端硬编码字段目录。模型页总览复用同一发布定义，顶层 `fields` 为字段名到中文名的映射，`relations` 仅包含关联标签、类型名及对外字段名列表。后端内部 `check-token` 接受 `dataset=model_overview`，返回专用角色 `ai_query_model_overview` 和本次允许描述的读取 scopes。网关只输出匹配 scope 的模型，总览请求单独限流和审计。先更新业务后端，再更新网关和 Web。
 
 | 数据集 | domain | releaseId | 明细 / 汇总根字段 | 日期范围字段 |
 | --- | --- | --- | --- | --- |

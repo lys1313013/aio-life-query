@@ -105,9 +105,13 @@ class RuntimeStack:
                     status, output = 401, {'code': 401, 'message': 'fixture credential rejected'}
                 else:
                     role, scope = (dataset['role'], dataset['scope']) if dataset else ('ai_query_catalog', 'query.catalog')
+                    scopes = [scope]
+                    if name == 'model_overview':
+                        role = 'ai_query_model_overview'
+                        scopes = sorted({d['scope'] for d in metadata.DATASETS})
                     status, output = 200, {'code': 0, 'data': {'userId': user, 'appId': 'aio-life-query',
                         'credentialId': 'a' * 32, 'credentialType': 'login', 'expiresAt': int(time.time()) + 3600,
-                        'role': role, 'scopes': [scope]}}
+                        'role': role, 'scopes': scopes}}
                 content = json.dumps(output).encode()
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')

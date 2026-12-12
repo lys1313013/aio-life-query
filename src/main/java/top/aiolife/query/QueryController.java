@@ -27,6 +27,11 @@ public class QueryController {
     @GetMapping("/api/v1/datasets")
     public Object list(@RequestHeader(value = "Authorization", required = false) String auth) { return success(service.catalog(bearer(auth), null)); }
 
+    @GetMapping("/api/v1/model-overview")
+    public Object modelOverview(@RequestHeader(value = "Authorization", required = false) String auth) {
+        return success(service.modelOverview(bearer(auth)));
+    }
+
     @GetMapping("/api/v1/datasets/{name}")
     public Object describe(@RequestHeader(value = "Authorization", required = false) String auth, @PathVariable String name) {
         return success(service.catalog(bearer(auth), name));

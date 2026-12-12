@@ -47,6 +47,26 @@ final class QueryModelMetadata {
 
     static String title(String name) { return TITLES.getOrDefault(name, name); }
 
+    static Map<String, Object> overview(QueryDatasets.Dataset dataset) {
+        var fields = new LinkedHashMap<String, String>();
+        dataset.fields().keySet().forEach(name -> fields.put(name, LABELS.getOrDefault(name, name)));
+        var relations = new LinkedHashMap<String, Object>();
+        dataset.relations().forEach((name, relation) -> relations.put(name, Map.of(
+                "label", relationLabel(name), "typeName", relation.typeName(), "fields", relation.outputFields())));
+        return Map.of("name", dataset.name(), "title", title(dataset.name()), "description", dataset.description(),
+                "releaseId", dataset.release(), "root", dataset.root(), "statsRoot", dataset.statsRoot(),
+                "rangeFields", dataset.rangeFields(), "fields", fields, "relations", relations);
+    }
+
+    private static String relationLabel(String name) {
+        return switch (name) {
+            case "category" -> "时迹分类";
+            case "exerciseType" -> "运动类型";
+            case "incomeType" -> "收入类型";
+            default -> name;
+        };
+    }
+
     static Map<String, Object> field(String dataset, String name, QueryDatasets.Field field,
                                     boolean sortable, List<String> aggregates, boolean distinct) {
         var info = new LinkedHashMap<String, Object>();
@@ -65,7 +85,6 @@ final class QueryModelMetadata {
         if ("STATUS".equals(field.kind())) info.put("values", List.of("not_started", "in_progress", "completed", "on_hold"));
         if ("ID".equals(field.kind())) info.put("description", "字符串标识符，保留精度，不转换为数字");
         if ("time_record".equals(dataset) && Set.of("startMinute", "endMinute").contains(name)) {
-            info.put("label", "startMinute".equals(name) ? "开始分钟" : "结束分钟");
             info.put("description", "当天分钟数，0=00:00，1439=23:59，闭区间端点");
             info.put("unit", "分钟");
         }
@@ -89,12 +108,7 @@ final class QueryModelMetadata {
                 fields.put(key, info);
             });
             result.put(name, Map.of("typeName", relation.typeName(), "nullable", true,
-                    "label", switch (name) {
-                        case "category" -> "时迹分类";
-                        case "exerciseType" -> "运动类型";
-                        case "incomeType" -> "收入类型";
-                        default -> name;
-                    }, "fields", fields, "description", "删除、缺失或无权访问的关联返回 null；不提供独立根查询"));
+                    "label", relationLabel(name), "fields", fields, "description", "删除、缺失或无权访问的关联返回 null；不提供独立根查询"));
         });
         return result;
     }
