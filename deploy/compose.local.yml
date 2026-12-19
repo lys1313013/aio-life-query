@@ -1,0 +1,39 @@
+# 由 ./start.sh 与 deploy/compose.yml 一起加载，路径相对于 Query 仓库。
+services:
+  aio-life-query:
+    image: ${COMPOSE_PROJECT_NAME}-gateway
+    build:
+      context: .
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    restart: "no"
+
+  hasura:
+    image: ${COMPOSE_PROJECT_NAME}-hasura
+    build:
+      context: .
+      dockerfile: deploy/engine.Dockerfile
+    volumes:
+      - type: bind
+        source: ${AIO_QUERY_METADATA_DIRECTORY:?Set the generated local metadata directory}
+        target: /metadata
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
+
+  postgresql-connector:
+    image: ${COMPOSE_PROJECT_NAME}-connector
+    build:
+      context: .
+      dockerfile: deploy/connector.Dockerfile
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - type: bind
+        source: ${AIO_QUERY_METADATA_DIRECTORY:?Set the generated local metadata directory}
+        target: /etc/connector
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"

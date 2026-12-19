@@ -39,6 +39,18 @@ AIO Life 的独立只读查询服务，使用 Java 21、Spring Boot 4.2.0、Hasu
 
 配置默认值见 [application.yml](src/main/resources/application.yml)，Compose 注入项见 [deploy/compose.yml](deploy/compose.yml)。本机直接运行 Maven 不自动加载 `.env`；通过终端或 IDE 注入环境变量。配置文件、数据库凭据、Token 和生成的密钥文件均不得提交。
 
+### 本地启动整套 Query
+
+在本仓库的 `.env.local` 中配置 `AIO_QUERY_DATABASE_URL`，或直接在终端导出该变量。终端环境变量优先。使用容器可达的地址和[专用只读账号](deploy/readonly-account.sql.example)，将凭据中的特殊字符进行 URL 编码。建议将文件权限设为 `600`。
+
+```dotenv
+AIO_QUERY_DATABASE_URL='postgresql://aio_query_read:replace-me@host.docker.internal:5432/aio_life'
+```
+
+AIO Life 主仓库的启动脚本默认调用本仓库的 [start.sh](start.sh)，同时为后端和网关设置相同的服务密钥。已有后端时，可在本仓库单独运行 `./start.sh`，需在环境中提供与后端一致的 `AIO_QUERY_SERVICE_KEY` 或 `AIO_LIFE_QUERY_ACCESS_SERVICE_KEY`，并确保后端已启用 Query 鉴权。
+
+脚本需要 Docker Compose、Python 3 和 OpenSSL，使用 [本地 Compose 覆盖配置](deploy/compose.local.yml) 从源码构建三个容器。默认从容器访问宿主机后端的 `SERVER_PORT`（默认 `45678`），Redis 复用后端环境变量。按 `Ctrl+C` 停止后清理容器和 `.cache/hasura-local/`，保留审计卷。
+
 ### 本机运行网关
 
 先在配套后端启用 `AIO_LIFE_QUERY_ACCESS_ENABLED=true` 并配置服务密钥；允许的应用 ID 默认为 `aio-life-query`。准备 Redis 和 Hasura，注入上表中的网关配置后执行：
