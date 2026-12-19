@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -14,7 +14,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class LifeDatasetServiceTest {
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = new JsonMapper();
     private final AccessClient access = mock(AccessClient.class);
     private final ExecutionStore store = mock(ExecutionStore.class);
     private final BoundedHttp http = mock(BoundedHttp.class);
@@ -39,8 +39,8 @@ class LifeDatasetServiceTest {
         when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,
             json.readTree("{\"data\":{\""+dataset.root()+"\":[{\"id\":9007199254740993}]}}")));
         var result=json.valueToTree(service.execute("token",request(dataset,"id")));
-        assertEquals("9007199254740993",result.at("/result/"+dataset.root()+"/0/id").textValue());
-        assertEquals(dataset.release(),result.path("schemaVersion").asText());
+        assertEquals("9007199254740993",result.at("/result/"+dataset.root()+"/0/id").stringValue());
+        assertEquals(dataset.release(),result.path("schemaVersion").asString());
         verify(access).evaluate("token",name); verifyNoMoreInteractions(access);
         when(access.evaluate("token",name)).thenThrow(QueryException.denied());
         assertThrows(QueryException.class,()->service.execute("token",request(dataset,"id")));
@@ -50,7 +50,7 @@ class LifeDatasetServiceTest {
         when(access.evaluate("token", "catalog")).thenReturn(user);
         var catalog = json.valueToTree(service.catalog("token", null));
         assertEquals(QueryDatasets.all().size(), catalog.size());
-        assertTrue(catalog.findValuesAsText("name").containsAll(java.util.List.of("movie", "movie_ranking", "income_month")));
+        assertTrue(catalog.findValuesAsString("name").containsAll(java.util.List.of("movie", "movie_ranking", "income_month")));
         verify(access).evaluate("token", "catalog");
         verifyNoMoreInteractions(access);
         for (var entry : catalog) {
@@ -65,7 +65,7 @@ class LifeDatasetServiceTest {
         when(access.evaluate("token", "read_record")).thenReturn(user);
         var detail = json.valueToTree(service.catalog("token", "read_record"));
         assertTrue(detail.has("graphqlSdl"));
-        assertEquals("read-record-v5", detail.path("releaseId").asText());
+        assertEquals("read-record-v5", detail.path("releaseId").asString());
         assertEquals(4, detail.at("/fields/status/values").size());
         assertEquals(10000, detail.at("/limits/maxOffset").asInt());
         assertFalse(detail.has("schemaVersion"));
@@ -76,7 +76,7 @@ class LifeDatasetServiceTest {
         var dataset=QueryDatasets.named("event_record"); when(access.evaluate("token","event_record")).thenReturn(user);
         when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,
             json.readTree("{\"data\":{\"eventRecords\":[{\"id\":\"1\",\"ticketPrice\":\"12345678.99\"}]}}")));
-        assertEquals("12345678.99",json.valueToTree(service.execute("token",request(dataset,"id ticketPrice"))).at("/result/eventRecords/0/ticketPrice").textValue());
+        assertEquals("12345678.99",json.valueToTree(service.execute("token",request(dataset,"id ticketPrice"))).at("/result/eventRecords/0/ticketPrice").stringValue());
         when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,
             json.readTree("{\"data\":{\"eventRecords\":[{\"id\":\"1\",\"ticketPrice\":\"19.99\",\"orderNumber\":\"private\"}]}}")));
         assertThrows(QueryException.class,()->service.execute("token",request(dataset,"id ticketPrice")));
@@ -86,16 +86,16 @@ class LifeDatasetServiceTest {
         when(access.evaluate("token", "catalog")).thenReturn(user);
         when(access.evaluate("token")).thenReturn(user);
         var detail = json.valueToTree(service.catalog("token", "time_record"));
-        assertEquals("时迹", detail.path("title").asText());
-        assertEquals("timeRecords", detail.path("root").asText());
-        assertEquals("timeRecordStats", detail.path("statsRoot").asText());
+        assertEquals("时迹", detail.path("title").asString());
+        assertEquals("timeRecords", detail.path("root").asString());
+        assertEquals("timeRecordStats", detail.path("statsRoot").asString());
         assertTrue(detail.at("/fields/date/sortable").asBoolean());
-        assertEquals("countDistinct", detail.at("/fields/date/distinctFunctions/0").asText());
-        assertEquals("分钟", detail.at("/fields/durationMinutes/unit").asText());
+        assertEquals("countDistinct", detail.at("/fields/date/distinctFunctions/0").asString());
+        assertEquals("分钟", detail.at("/fields/durationMinutes/unit").asString());
         assertEquals(3, detail.at("/fields/durationMinutes/aggregateFunctions").size());
-        assertEquals("String", detail.at("/fields/date/graphqlType").asText());
+        assertEquals("String", detail.at("/fields/date/graphqlType").asString());
         assertFalse(detail.at("/fields/description/sortable").asBoolean());
-        assertEquals("TimeCategory", detail.at("/relations/category/typeName").asText());
+        assertEquals("TimeCategory", detail.at("/relations/category/typeName").asString());
         assertEquals(2, detail.at("/relations/category/fields").size());
         assertTrue(detail.at("/relations/category/fields").has("name"));
         assertFalse(detail.at("/relations/category/fields").has("recordId"));

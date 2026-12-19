@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,12 +25,12 @@ class ExecutionStoreIntegrationTest {
     @BeforeEach void setup() {
         connection = new LettuceConnectionFactory(new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(System.getenv("AIO_QUERY_TEST_REDIS_PORT"))));
         connection.afterPropertiesSet(); connection.start();
-        store = new ExecutionStore(new StringRedisTemplate(connection), new ObjectMapper());
+        store = new ExecutionStore(new StringRedisTemplate(connection), new JsonMapper());
     }
     @AfterEach void close() { connection.destroy(); }
 
     @Test void ticketIsSingleUseAndExpiredAuthorityFailsClosed() {
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         var plan = new QueryCompiler.Plan("query fixture", json.createObjectNode(), "timeRecords", "timeRecords", Map.of("id", "id"), 1, "time_record");
         var access = new AccessClient.Access(userId, "aio-life-query", "fixture", "login", Instant.now().getEpochSecond() + 60);
         String ticket = store.issue(access, "fixture", plan);
@@ -54,16 +54,16 @@ class ExecutionStoreIntegrationTest {
     }
 
     @Test void ticketStoresOnlyAuthorizedIdentityAndRejectsStaleReleaseAndForgery() throws Exception {
-        var json = new ObjectMapper();
+        var json = new JsonMapper();
         var plan = new QueryCompiler.Plan("query fixture", json.createObjectNode(), "timeRecords", "timeRecords", Map.of("id", "id"), 1, "time_record");
         var access = new AccessClient.Access(userId, "aio-life-query", "fixture", "login", Instant.now().getEpochSecond() + 60);
         String ticket = store.issue(access, "fixture", plan);
         var redis = new StringRedisTemplate(connection);
         String key = "aioQuery:execution:v2:" + ExecutionStore.hash(ticket);
-        var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(redis.opsForValue().get(key));
+        var snapshot = (tools.jackson.databind.node.ObjectNode) json.readTree(redis.opsForValue().get(key));
         assertFalse(snapshot.has("token"));
-        assertEquals(userId, snapshot.at("/access/userId").asText());
-        assertEquals("time_record", snapshot.path("dataset").asText());
+        assertEquals(userId, snapshot.at("/access/userId").asString());
+        assertEquals("time_record", snapshot.path("dataset").asString());
         snapshot.put("release", "obsolete-release");
         redis.opsForValue().set(key, json.writeValueAsString(snapshot), java.time.Duration.ofSeconds(30));
         assertThrows(QueryException.class, () -> store.consume(ticket));

@@ -1,10 +1,11 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+import graphql.GraphQLContext;
 import graphql.language.Argument;
 import graphql.language.ArrayValue;
 import graphql.language.AstPrinter;
@@ -45,7 +46,7 @@ import java.util.Set;
 /** 首期采用显式 GraphQL 子集；未知语法拒绝，不将原始操作直接透传。 */
 @Component
 public class QueryCompiler {
-    private final ObjectMapper json;
+    private final JsonMapper json;
     private final Map<String, GraphQLSchema> schemas = new HashMap<>();
     /** 外部请求只描述查询；数据集与操作名由唯一根查询推导。 */
     public record QueryRequest(String query, ObjectNode variables, String expectedRelease) {}
@@ -62,14 +63,17 @@ public class QueryCompiler {
         }
     }
 
-    public QueryCompiler(ObjectMapper json) throws Exception {
+    public QueryCompiler(JsonMapper json) throws Exception {
         this.json = json;
         for (var dataset : QueryDatasets.all()) {
             schemas.put(dataset.name(), new SchemaGenerator().makeExecutableSchema(
                     new SchemaParser().parse(dataset.sdl()), RuntimeWiring.newRuntimeWiring()
                             // JSON 仅用于输出字段；查询执行和结果校验由 QueryService 负责。
                             .scalar(GraphQLScalarType.newScalar().name("JSON").coercing(new Coercing<Object, Object>() {
-                                @Override public Object serialize(Object value) { return value; }
+                                @Override
+                                public Object serialize(Object value, GraphQLContext context, Locale locale) {
+                                    return value;
+                                }
                             }).build()).build()));
         }
         ParserOptions.setDefaultParserOptions(ParserOptions.newParserOptions().maxCharacters(32768)
@@ -135,7 +139,7 @@ public class QueryCompiler {
                 declared.add(def.getName());
                 if (!variables.has(def.getName()) && def.getDefaultValue() != null) variables.set(def.getName(), value(def.getDefaultValue(), variables));
             }
-            variables.fieldNames().forEachRemaining(key -> { if (!declared.contains(key)) throw QueryException.invalid(); });
+            variables.propertyNames().forEach(key -> { if (!declared.contains(key)) throw QueryException.invalid(); });
             Map<String, JsonNode> args = new HashMap<>();
             for (Argument argument : root.getArguments()) {
                 if (args.put(argument.getName(), value(argument.getValue(), variables)) != null) throw QueryException.invalid();
@@ -158,7 +162,7 @@ public class QueryCompiler {
                 if (!where.has(key)) return;
                 var condition = where.get(key);
                 requireObject(condition, Set.copyOf(relation.outputFields()));
-                condition.elements().forEachRemaining(comparison -> {
+                condition.values().forEach(comparison -> {
                     requireObject(comparison, Set.of("_eq"));
                     text(comparison.get("_eq"), 1000);
                 });
@@ -186,10 +190,10 @@ public class QueryCompiler {
                     requireObject(comparison, Set.of("_eq", "_gte", "_lte"));
                     int max = "time_record".equals(dataset.name()) && Set.of("startMinute", "endMinute", "durationMinutes").contains(fieldName)
                             ? 1440 : Integer.MAX_VALUE;
-                    comparison.elements().forEachRemaining(v -> integer(v, 0, max));
+                    comparison.values().forEach(v -> integer(v, 0, max));
                 } else if ("DECIMAL".equals(field.kind())) {
                     requireObject(comparison, Set.of("_eq", "_gte", "_lte"));
-                    comparison.elements().forEachRemaining(v -> {
+                    comparison.values().forEach(v -> {
                         var number = new BigDecimal(text(v, 32));
                         if (number.signum() < 0 || number.scale() > 2 || number.compareTo(new BigDecimal("99999999.99")) > 0) throw QueryException.invalid();
                     });
@@ -214,7 +218,7 @@ public class QueryCompiler {
                     if (!input.isArray() || input.size() > 3) throw QueryException.invalid();
                     for (var item : input) {
                         requireObject(item, Set.copyOf(dataset.orderFields()));
-                        if (item.size() != 1 || !Set.of("Asc", "Desc").contains(item.elements().next().asText())) throw QueryException.invalid();
+                        if (item.size() != 1 || !Set.of("Asc", "Desc").contains(item.iterator().next().asString())) throw QueryException.invalid();
                         order.add(item);
                     }
                 }
@@ -283,9 +287,9 @@ public class QueryCompiler {
 
     private JsonNode value(Value<?> value, ObjectNode variables) {
         if (value instanceof VariableReference v) return variables.path(v.getName());
-        if (value instanceof StringValue v) return JsonNodeFactory.instance.textNode(v.getValue());
+        if (value instanceof StringValue v) return JsonNodeFactory.instance.stringNode(v.getValue());
         if (value instanceof IntValue v) return JsonNodeFactory.instance.numberNode(v.getValue());
-        if (value instanceof EnumValue v) return JsonNodeFactory.instance.textNode(v.getName());
+        if (value instanceof EnumValue v) return JsonNodeFactory.instance.stringNode(v.getName());
         if (value instanceof NullValue) return JsonNodeFactory.instance.nullNode();
         if (value instanceof ArrayValue v) {
             ArrayNode result = json.createArrayNode(); v.getValues().forEach(item -> result.add(value(item, variables))); return result;
@@ -300,11 +304,11 @@ public class QueryCompiler {
 
     private void requireObject(JsonNode value, Set<String> allowed) {
         if (value == null || !value.isObject() || value.isEmpty()) throw QueryException.invalid();
-        value.fieldNames().forEachRemaining(key -> { if (!allowed.contains(key)) throw QueryException.invalid(); });
+        value.propertyNames().forEach(key -> { if (!allowed.contains(key)) throw QueryException.invalid(); });
     }
     private String text(JsonNode value, int max) {
-        if (value == null || !value.isTextual() || value.textValue().isBlank() || value.textValue().length() > max) throw QueryException.invalid();
-        return value.textValue();
+        if (value == null || !value.isString() || value.stringValue().isBlank() || value.stringValue().length() > max) throw QueryException.invalid();
+        return value.stringValue();
     }
     private int integer(JsonNode value, int min, int max) {
         if (value == null || !value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < min || value.intValue() > max) throw QueryException.invalid();

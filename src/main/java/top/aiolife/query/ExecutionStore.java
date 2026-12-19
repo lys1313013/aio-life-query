@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -19,7 +19,7 @@ import java.util.UUID;
 @Component
 public class ExecutionStore {
     private final StringRedisTemplate redis;
-    private final ObjectMapper json;
+    private final JsonMapper json;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final DefaultRedisScript<Long> RATE = new DefaultRedisScript<>(
             "local n=redis.call('incr',KEYS[1]); if n==1 then redis.call('expire',KEYS[1],60) end; return n", Long.class);
@@ -30,7 +30,7 @@ public class ExecutionStore {
             return 1
             """, Long.class);
 
-    public ExecutionStore(StringRedisTemplate redis, ObjectMapper json) { this.redis = redis; this.json = json; }
+    public ExecutionStore(StringRedisTemplate redis, JsonMapper json) { this.redis = redis; this.json = json; }
     record Ticket(AccessClient.Access access, String queryId, String operationHash, String release, long expiresAt, String dataset) {}
 
     public void rate(String userId) {

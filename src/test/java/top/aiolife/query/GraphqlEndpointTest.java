@@ -1,12 +1,13 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -20,7 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class GraphqlEndpointTest {
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
     private final AccessClient access = mock(AccessClient.class);
     private final ExecutionStore store = mock(ExecutionStore.class);
     private final BoundedHttp http = mock(BoundedHttp.class);
@@ -35,7 +36,7 @@ class GraphqlEndpointTest {
         var service = new QueryService(access, new QueryCompiler(json), store, http, audit, properties, json);
         mvc = MockMvcBuilders.standaloneSetup(new GraphqlController(service))
                 .setControllerAdvice(new QueryErrors()).addFilters(new RequestBoundaryFilter())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(json)).build();
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(json)).build();
         when(access.evaluate("token")).thenReturn(user);
         when(store.acquire(user.userId())).thenReturn(mock(ExecutionStore.Lease.class));
         when(store.issue(eq(user), anyString(), any())).thenReturn("ticket");
@@ -143,9 +144,9 @@ class GraphqlEndpointTest {
         mvc.perform(query(QUERY).header("X-Hasura-User-Id", "2"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.errors[0].extensions.code").value("ACCESS_DENIED"));
         mvc.perform(query(QUERY).content("x".repeat(65537)))
-                .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.errors[0].extensions.code").value("QUERY_LIMIT_EXCEEDED"));
+                .andExpect(status().isContentTooLarge()).andExpect(jsonPath("$.errors[0].extensions.code").value("QUERY_LIMIT_EXCEEDED"));
         mvc.perform(query(QUERY).header("Content-Encoding", "gzip"))
-                .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.errors").isArray());
+                .andExpect(status().isContentTooLarge()).andExpect(jsonPath("$.errors").isArray());
         verifyNoInteractions(access, store, audit, http);
     }
 

@@ -1,7 +1,8 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
@@ -21,11 +22,11 @@ import java.util.concurrent.TimeUnit;
 /** 限制接收字节，截止时间包含响应正文，不跟随重定向转发凭据。 */
 @Component
 public class BoundedHttp {
-    private final ObjectMapper json;
+    private final JsonMapper json;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
-    public BoundedHttp(ObjectMapper json) { this.json = json; }
+    public BoundedHttp(JsonMapper json) { this.json = json; }
     public record Response(int status, JsonNode body) {}
 
     public Response post(URI uri, Map<String, String> headers, Object body, int maxBytes, int timeoutSeconds) {
@@ -39,7 +40,7 @@ public class BoundedHttp {
             var response = pending.get(timeoutSeconds, TimeUnit.SECONDS);
             JsonNode parsed;
             try { parsed = json.readTree(response.body()); }
-            catch (java.io.IOException error) {
+            catch (JacksonException error) {
                 if (response.statusCode() == 401 || response.statusCode() == 403) parsed = null;
                 else throw error;
             }

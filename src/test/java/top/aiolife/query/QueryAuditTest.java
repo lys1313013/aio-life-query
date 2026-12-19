@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QueryAuditTest {
     @TempDir Path temporary;
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = new JsonMapper();
 
     private QueryAudit audit(Path directory) {
         return new QueryAudit(new QueryProperties(URI.create("http://localhost/auth"), URI.create("http://localhost/graphql"),
@@ -34,8 +34,8 @@ class QueryAuditTest {
             assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(file));
             var lines = Files.readAllLines(file);
             assertEquals(2, lines.size());
-            assertEquals(user.userId(), json.readTree(lines.getFirst()).path("userId").asText());
-            assertEquals("SUCCEEDED", json.readTree(lines.getLast()).path("event").asText());
+            assertEquals(user.userId(), json.readTree(lines.getFirst()).path("userId").asString());
+            assertEquals("SUCCEEDED", json.readTree(lines.getLast()).path("event").asString());
         }
     }
 

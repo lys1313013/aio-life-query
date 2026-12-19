@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +20,7 @@ class BoundedHttpTest {
         });
         server.start();
         try {
-            var response = new BoundedHttp(new ObjectMapper()).post(
+            var response = new BoundedHttp(new JsonMapper()).post(
                     URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/auth"), Map.of(), Map.of(), 16384, 2);
             assertEquals(401, response.status()); assertNull(response.body());
         } finally { server.stop(0); }
@@ -39,7 +39,7 @@ class BoundedHttpTest {
         });
         server.start();
         try {
-            var http = new BoundedHttp(new ObjectMapper());
+            var http = new BoundedHttp(new JsonMapper());
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             assertThrows(QueryException.class, () -> http.post(URI.create(base + "/large"), Map.of(), Map.of(), 100, 2));
             assertEquals(302, http.post(URI.create(base + "/redirect"), Map.of(), Map.of(), 100, 2).status());

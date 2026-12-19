@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,10 +22,10 @@ import java.util.stream.Collectors;
 public class McpAccessFilter extends OncePerRequestFilter {
     static final String TOKEN_ATTRIBUTE = McpAccessFilter.class.getName() + ".token";
     private final AccessClient access;
-    private final ObjectMapper json;
+    private final JsonMapper json;
     private final Set<String> origins;
 
-    public McpAccessFilter(AccessClient access, ObjectMapper json,
+    public McpAccessFilter(AccessClient access, JsonMapper json,
                            @Value("${AIO_QUERY_MCP_ALLOWED_ORIGINS:}") String allowedOrigins) {
         this.access = access; this.json = json;
         this.origins = Arrays.stream(allowedOrigins.split(",")).map(String::trim)

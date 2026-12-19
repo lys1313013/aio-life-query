@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -53,11 +53,10 @@ public class QueryController {
         JsonNode headers = body.path("headers");
         if (!headers.isObject()) throw QueryException.denied();
         String authorization = null;
-        for (var iterator = headers.fields(); iterator.hasNext();) {
-            var item = iterator.next();
+        for (var item : headers.properties()) {
             if (item.getKey().equalsIgnoreCase("authorization")) {
-                if (authorization != null || !item.getValue().isTextual()) throw QueryException.denied();
-                authorization = item.getValue().asText();
+                if (authorization != null || !item.getValue().isString()) throw QueryException.denied();
+                authorization = item.getValue().asString();
             }
         }
         return service.webhook(bearer(authorization));

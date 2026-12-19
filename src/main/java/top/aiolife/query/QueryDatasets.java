@@ -1,7 +1,8 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.core.io.ClassPathResource;
 
 import java.util.List;
@@ -85,8 +86,9 @@ public final class QueryDatasets {
     static {
         try (var input = new ClassPathResource("datasets.json").getInputStream();
              var relations = new ClassPathResource("relationships.json").getInputStream()) {
-            ALL = List.copyOf(new ObjectMapper().readValue(input, new TypeReference<List<Dataset>>() {}));
-            RELATIONS = new ObjectMapper().readValue(relations, new TypeReference<Map<String, Map<String, Relation>>>() {});
+            var json = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+            ALL = List.copyOf(json.readValue(input, new TypeReference<List<Dataset>>() {}));
+            RELATIONS = json.readValue(relations, new TypeReference<Map<String, Map<String, Relation>>>() {});
         } catch (Exception error) { throw new ExceptionInInitializerError(error); }
     }
     private QueryDatasets() {}

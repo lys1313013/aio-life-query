@@ -1,7 +1,7 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -14,7 +14,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class CategoryRelationshipTest {
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = new JsonMapper();
     private final String range = "date:{_gte:\"2026-10-01\",_lt:\"2026-11-01\"}";
 
     private QueryCompiler.Plan compile(String query) throws Exception {
@@ -23,9 +23,9 @@ class CategoryRelationshipTest {
     }
 
     @Test void acceptsRequestedQueryAndAggregateCategoryFilter() throws Exception {
-        String query = json.readTree(Path.of("examples/sleep-before-midnight.json").toFile()).path("query").asText();
+        String query = json.readTree(Path.of("examples/sleep-before-midnight.json").toFile()).path("query").asString();
         var plan = compile(query);
-        assertEquals("休息", plan.variables().at("/where/category/name/_eq").asText());
+        assertEquals("休息", plan.variables().at("/where/category/name/_eq").asString());
         assertEquals(0, plan.variables().at("/where/startMinute/_eq").asInt());
         assertEquals(java.util.Map.of("id", "id", "name", "name"), plan.relationSelections().get("category"));
         assertTrue(compile("{timeRecordStats(where:{"+range+",category:{name:{_eq:\"休息\"}}}){count}}").query()
@@ -34,17 +34,17 @@ class CategoryRelationshipTest {
 
     @Test void goalExampleFiltersBySuppliedNameWithoutResolvingAnId() throws Exception {
         var config = json.readTree(Path.of("examples/goal-sleep.json").toFile());
-        var variables = (ObjectNode) json.readTree(config.path("progressVariables").asText());
+        var variables = (ObjectNode) json.readTree(config.path("progressVariables").asString());
         variables.put("start", "2026-01-01").put("end", "2027-01-01");
         var compiler = new QueryCompiler(json);
         var plan = compiler.compile(compiler.graphqlRequest(new QueryCompiler.GraphqlRequest(
-                config.path("progressQuery").asText(), null, variables, null)));
-        assertEquals("休息", plan.variables().at("/where/category/name/_eq").asText());
+                config.path("progressQuery").asString(), null, variables, null)));
+        assertEquals("休息", plan.variables().at("/where/category/name/_eq").asString());
         assertTrue(plan.variables().at("/where/category/id").isMissingNode());
         variables.put("categoryName", "午休");
         var changed = compiler.compile(compiler.graphqlRequest(new QueryCompiler.GraphqlRequest(
-                config.path("progressQuery").asText(), null, variables, null)));
-        assertEquals("午休", changed.variables().at("/where/category/name/_eq").asText());
+                config.path("progressQuery").asString(), null, variables, null)));
+        assertEquals("午休", changed.variables().at("/where/category/name/_eq").asString());
     }
 
     @ParameterizedTest
@@ -76,7 +76,7 @@ class CategoryRelationshipTest {
         when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200,
                 json.readTree("{\"data\":{\"rows\":[{\"kind\":{\"key\":9007199254740993,\"label\":\"休息\"}},{\"kind\":null}]}}")));
         var result = json.valueToTree(service.executeGraphql("token", request));
-        assertEquals("9007199254740993", result.at("/data/rows/0/kind/key").asText());
+        assertEquals("9007199254740993", result.at("/data/rows/0/kind/key").asString());
         assertTrue(result.at("/data/rows/1/kind").isNull());
         for (String category : new String[]{"[]", "{\"key\":null,\"label\":\"休息\"}", "{\"key\":1,\"label\":2}",
                 "{\"key\":1}", "{\"key\":1,\"label\":\"休息\",\"userId\":102}"}) {

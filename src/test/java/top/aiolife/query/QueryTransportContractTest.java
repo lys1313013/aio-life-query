@@ -1,10 +1,14 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -36,8 +40,16 @@ class QueryTransportContractTest {
     private static final String EXECUTE_PATH = "/api/v1/queries/execute";
 
     @Test
-    void minimalTransportPreservesAuthorizationAndExamplesCompile() throws Exception {
-        ObjectMapper json = new ObjectMapper();
+    void minimalTransportPreservesAuthorizationAndExamplesCompile() {
+        // 仅加载 Query 的 Jackson 自动配置，使用实际 YAML，避免手工 mapper 隐藏配置迁移问题。
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class))
+                .run(context -> verifyTransport(context.getBean(JsonMapper.class)));
+    }
+
+    private void verifyTransport(JsonMapper json) throws Exception {
+        assertEquals("9007199254740993.01", json.readTree("9007199254740993.01").decimalValue().toPlainString());
         QueryCompiler compiler = new QueryCompiler(json);
         AccessClient access = mock(AccessClient.class);
         ExecutionStore store = mock(ExecutionStore.class);
@@ -60,7 +72,7 @@ class QueryTransportContractTest {
         MockMvc rest = MockMvcBuilders.standaloneSetup(new QueryController(service, properties))
                 .setControllerAdvice(new QueryErrors())
                 .addFilters(new RequestBoundaryFilter())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(json))
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(json))
                 .build();
         assertRestRequestContract(rest, json);
 
@@ -73,9 +85,15 @@ class QueryTransportContractTest {
         assertCurrentExamplesCompile(compiler, json);
     }
 
-    private void assertRestRequestContract(MockMvc rest, ObjectMapper json) throws Exception {
+    private void assertRestRequestContract(MockMvc rest, JsonMapper json) throws Exception {
         rest.perform(restRequest(json, EXECUTE_PATH, Map.of("query", QUERY)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rscode").isString())
+                .andExpect(jsonPath("$.rscode").value("0"))
+                .andExpect(jsonPath("$.result").hasJsonPath())
+                .andExpect(jsonPath("$.result").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.rowCount").isNumber())
+                .andExpect(jsonPath("$.data.result.timeRecords[0].id").isString())
                 .andExpect(jsonPath("$.data.result.timeRecords[0].id").value(USER_ID));
 
         for (String obsoleteField : List.of("domain", "schemaVersion", "policyVersion", "operationName")) {
@@ -89,7 +107,7 @@ class QueryTransportContractTest {
                 .andExpect(jsonPath("$.rscode").value("SCHEMA_CHANGED"));
     }
 
-    private MockHttpServletRequestBuilder restRequest(ObjectMapper json, String path,
+    private MockHttpServletRequestBuilder restRequest(JsonMapper json, String path,
                                                       Map<String, Object> body) throws Exception {
         return post(path)
                 .header("Authorization", "Bearer " + TOKEN)
@@ -97,7 +115,7 @@ class QueryTransportContractTest {
                 .content(json.writeValueAsBytes(body));
     }
 
-    private void assertMinimalMcpRequest(QueryService service, ObjectMapper json) throws Exception {
+    private void assertMinimalMcpRequest(QueryService service, JsonMapper json) throws Exception {
         QueryMcpConfiguration configuration = new QueryMcpConfiguration();
         var protocolJson = configuration.queryMcpJsonMapper(json);
         var transport = configuration.queryMcpTransport(protocolJson);
@@ -116,13 +134,17 @@ class QueryTransportContractTest {
                             .content(json.writeValueAsBytes(request)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.result.isError").value(false))
+                    .andExpect(jsonPath("$.result.content[0].type").value("text"))
+                    .andExpect(jsonPath("$.result.structuredContent.rscode").isString())
+                    .andExpect(jsonPath("$.result.structuredContent.rscode").value("0"))
+                    .andExpect(jsonPath("$.result.structuredContent.data.result.timeRecords[0].id").isString())
                     .andExpect(jsonPath("$.result.structuredContent.data.result.timeRecords[0].id").value(USER_ID));
         } finally {
             server.close();
         }
     }
 
-    private void assertCurrentExamplesCompile(QueryCompiler compiler, ObjectMapper json) throws Exception {
+    private void assertCurrentExamplesCompile(QueryCompiler compiler, JsonMapper json) throws Exception {
         int compiledExamples = 0;
         try (var paths = Files.list(Path.of("examples"))) {
             List<Path> examples = paths.filter(path -> path.toString().endsWith(".json")).toList();

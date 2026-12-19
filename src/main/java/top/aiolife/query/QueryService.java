@@ -1,8 +1,8 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -22,10 +22,10 @@ public class QueryService {
     private final BoundedHttp http;
     private final QueryAudit audit;
     private final QueryProperties properties;
-    private final ObjectMapper json;
+    private final JsonMapper json;
 
     public QueryService(AccessClient access, QueryCompiler compiler, ExecutionStore store, BoundedHttp http,
-                        QueryAudit audit, QueryProperties properties, ObjectMapper json) {
+                        QueryAudit audit, QueryProperties properties, JsonMapper json) {
         this.access = access; this.compiler = compiler; this.store = store; this.http = http;
         this.audit = audit; this.properties = properties; this.json = json;
     }
@@ -196,8 +196,8 @@ public class QueryService {
             if (value.isNull()) { if (!field.nullable()) throw badResult(); return; }
             switch (field.kind()) {
                 case "ID" -> {
-                    if (!value.isTextual() && !value.isIntegralNumber()) throw badResult();
-                    ((ObjectNode) row).put(key, value.asText());
+                    if (!value.isString() && !value.isIntegralNumber()) throw badResult();
+                    ((ObjectNode) row).put(key, value.asString());
                 }
                 case "DECIMAL" -> {
                     ((ObjectNode) row).put(key, decimal(value));
@@ -206,7 +206,7 @@ public class QueryService {
                     if (!value.isIntegralNumber() || !value.canConvertToInt()) throw badResult();
                 }
                 case "JSON" -> { /* 保留 JSON 对象、数组和标量，不转换成字符串。 */ }
-                default -> { if (!value.isTextual()) throw badResult(); }
+                default -> { if (!value.isString()) throw badResult(); }
             }
         });
     }
@@ -219,15 +219,15 @@ public class QueryService {
             if (value == null || (value.isNull() && !field.nullable())) throw badResult();
             if (value.isNull()) return;
             if ("ID".equals(field.kind())) {
-                if (!value.isTextual() && !value.isIntegralNumber()) throw badResult();
-                ((ObjectNode) row).put(key, value.asText());
-            } else if (!value.isTextual()) throw badResult();
+                if (!value.isString() && !value.isIntegralNumber()) throw badResult();
+                ((ObjectNode) row).put(key, value.asString());
+            } else if (!value.isString()) throw badResult();
         });
     }
 
     private String decimal(JsonNode value) {
-        if (!value.isNumber() && !value.isTextual()) throw badResult();
-        try { return new BigDecimal(value.asText()).toPlainString(); }
+        if (!value.isNumber() && !value.isString()) throw badResult();
+        try { return new BigDecimal(value.asString()).toPlainString(); }
         catch (NumberFormatException error) { throw badResult(); }
     }
 
@@ -237,8 +237,8 @@ public class QueryService {
             JsonNode value = result.get(key);
             if (value == null) throw badResult();
             if ("count".equals(field)) {
-                if (!value.isIntegralNumber() && !value.isTextual()) throw badResult();
-                try { ((ObjectNode) result).put(key, new BigInteger(value.asText()).toString()); }
+                if (!value.isIntegralNumber() && !value.isString()) throw badResult();
+                try { ((ObjectNode) result).put(key, new BigInteger(value.asString()).toString()); }
                 catch (NumberFormatException error) { throw badResult(); }
             } else {
                 var functions = plan.relationSelections().getOrDefault(key, Map.of("sum", "sum"));

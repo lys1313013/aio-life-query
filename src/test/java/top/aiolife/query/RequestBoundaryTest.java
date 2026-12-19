@@ -1,7 +1,8 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -23,7 +24,7 @@ class RequestBoundaryTest {
         var properties = new QueryProperties(URI.create("http://localhost/access"), URI.create("http://localhost/graphql"),
                 "fixture-service-key-at-least-32-characters", "fixture-webhook-key-at-least-32-characters", Path.of("target/audit"));
         mvc = MockMvcBuilders.standaloneSetup(new QueryController(service, properties))
-                .setMessageConverters(new MappingJackson2HttpMessageConverter(new ObjectMapper()))
+                .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()))
                 .setControllerAdvice(new QueryErrors()).addFilters(new RequestBoundaryFilter()).build();
     }
 
@@ -35,7 +36,7 @@ class RequestBoundaryTest {
 
     @Test void oversizedRequestIsRejectedBeforeParsing() throws Exception {
         mvc.perform(post("/api/v1/queries/execute").contentType(MediaType.APPLICATION_JSON).content("x".repeat(65537)))
-                .andExpect(status().isPayloadTooLarge());
+                .andExpect(status().isContentTooLarge());
         verifyNoInteractions(service);
     }
 

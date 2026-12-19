@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -13,7 +13,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class FullFieldQueryTest {
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = new JsonMapper();
 
     private QueryCompiler.Request request(String name, String selection, String filter) {
         var d = QueryDatasets.named(name);
@@ -30,7 +30,7 @@ class FullFieldQueryTest {
         var request = request(name, String.join(" ", d.fields().keySet()), ",userId:{_eq:\"9007199254740993\"},isDeleted:{_eq:0}");
         var plan = compiler.compile(request);
         assertEquals(d.fields().keySet(), plan.selectedFields().keySet());
-        assertEquals("9007199254740993", plan.variables().at("/where/userId/_eq").asText());
+        assertEquals("9007199254740993", plan.variables().at("/where/userId/_eq").asString());
         var access = mock(AccessClient.class);
         var store = mock(ExecutionStore.class);
         var http = mock(BoundedHttp.class);
@@ -56,15 +56,15 @@ class FullFieldQueryTest {
         var service = new QueryService(access, compiler, store, http, audit, new QueryProperties(
                 URI.create("http://auth"), URI.create("http://hasura"), "s".repeat(32), "w".repeat(32), Path.of("unused")), json);
         var result = json.valueToTree(service.execute("token", request)).at("/result/" + d.root() + "/0");
-        assertEquals("9007199254740993", result.path("userId").textValue());
-        assertEquals("9007199254740993", result.path("createUser").textValue());
+        assertEquals("9007199254740993", result.path("userId").stringValue());
+        assertEquals("9007199254740993", result.path("createUser").stringValue());
         assertEquals(0, result.path("isDeleted").intValue());
         if (name.equals("b_video")) {
             assertFalse(result.has("coverVersion"));
             assertFalse(result.has("coverState"));
             assertFalse(result.has("cover"));
             assertTrue(result.path("pagesInfo").isArray());
-            assertEquals("章节", result.at("/pagesInfo/0/part").textValue());
+            assertEquals("章节", result.at("/pagesInfo/0/part").stringValue());
         }
         if (name.equals("time_record")) verify(access, times(1)).evaluate("token");
         else verify(access, times(1)).evaluate("token", name);

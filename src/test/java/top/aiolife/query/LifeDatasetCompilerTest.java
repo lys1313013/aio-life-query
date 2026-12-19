@@ -1,13 +1,13 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class LifeDatasetCompilerTest {
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = new JsonMapper();
     private final QueryCompiler compiler;
     LifeDatasetCompilerTest() throws Exception { compiler = new QueryCompiler(json); }
 
@@ -23,7 +23,7 @@ class LifeDatasetCompilerTest {
         var dataset = QueryDatasets.named(name);
         var plan = compiler.compile(request(dataset, "query Q { rows:"+dataset.root()+"("+where(dataset)+",limit:2,offset:1){recordId:id} }"));
         assertEquals(name, plan.dataset()); assertEquals(2, plan.limit());
-        assertEquals("Asc", plan.variables().path("orderBy").get(1).path("id").asText());
+        assertEquals("Asc", plan.variables().path("orderBy").get(1).path("id").asString());
         String sums = dataset.aggregateFields().stream().map(field -> field+"{sum}").reduce("", (a,b)->a+" "+b);
         var stats = compiler.compile(request(dataset, "query Q { "+dataset.statsRoot()+"("+where(dataset)+"){count "+sums+"} }"));
         assertEquals(dataset.statsRoot(), stats.root());

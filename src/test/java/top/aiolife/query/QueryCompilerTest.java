@@ -1,7 +1,7 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -11,7 +11,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 class QueryCompilerTest {
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = new JsonMapper();
     private QueryCompiler compiler;
     @BeforeEach void setup() throws Exception { compiler = new QueryCompiler(json); }
     private QueryCompiler.Request request(String query, ObjectNode variables) {
@@ -40,7 +40,7 @@ class QueryCompilerTest {
         assertEquals("rows", plan.responseKey()); assertEquals(2, plan.limit());
         assertEquals("id", plan.selectedFields().get("recordId"));
         assertFalse(plan.query().contains("2026-09"));
-        assertEquals("Asc", plan.variables().path("orderBy").get(1).path("id").asText());
+        assertEquals("Asc", plan.variables().path("orderBy").get(1).path("id").asString());
     }
 
     @Test void supportsExplicitAggregateWithoutLoadingDetails() {

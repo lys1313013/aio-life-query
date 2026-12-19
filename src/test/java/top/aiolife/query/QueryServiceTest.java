@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -12,7 +12,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class QueryServiceTest {
-    private final ObjectMapper json = new ObjectMapper();
+    private final JsonMapper json = new JsonMapper();
     private final AccessClient access = mock(AccessClient.class);
     private final ExecutionStore store = mock(ExecutionStore.class);
     private final BoundedHttp http = mock(BoundedHttp.class);
@@ -35,7 +35,7 @@ class QueryServiceTest {
         when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200,
                 json.readTree("{\"data\":{\"timeRecords\":[{\"id\":\"r1\",\"categoryId\":9007199254740993,\"durationMinutes\":60}]}}")));
         var result = json.valueToTree(service.execute("token", request));
-        assertEquals("9007199254740993", result.at("/result/timeRecords/0/categoryId").textValue());
+        assertEquals("9007199254740993", result.at("/result/timeRecords/0/categoryId").stringValue());
         verify(access).evaluate("token"); verifyNoMoreInteractions(access); verify(store).discard("ticket");
         verify(audit).write(anyString(), eq(user), eq("SUCCEEDED"), anyString(), eq(1));
     }

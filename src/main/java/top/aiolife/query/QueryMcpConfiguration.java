@@ -1,11 +1,12 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.util.ToolInputValidator;
-import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
@@ -24,9 +25,9 @@ import java.util.function.BiFunction;
 public class QueryMcpConfiguration {
     private static final String TOKEN = "bearer";
 
-    @Bean JacksonMcpJsonMapper queryMcpJsonMapper(ObjectMapper json) {
-        // MCP 能力字段可向前扩展；业务请求仍使用原来的严格 ObjectMapper。
-        return new JacksonMcpJsonMapper(json.copy().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES));
+    @Bean JacksonMcpJsonMapper queryMcpJsonMapper(JsonMapper json) {
+        // MCP 能力字段可向前扩展；业务请求仍使用原来的严格 JsonMapper。
+        return new JacksonMcpJsonMapper(json.rebuild().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build());
     }
 
     @Bean WebMvcStatelessServerTransport queryMcpTransport(JacksonMcpJsonMapper protocolJson) {
@@ -40,7 +41,7 @@ public class QueryMcpConfiguration {
     }
 
     @Bean(destroyMethod = "close") McpStatelessSyncServer queryMcpServer(
-            WebMvcStatelessServerTransport transport, QueryService service, ObjectMapper json,
+            WebMvcStatelessServerTransport transport, QueryService service, JsonMapper json,
             JacksonMcpJsonMapper protocolJson) {
         var queryProperties = Map.<String, Object>of(
                 "query", Map.of("type", "string", "minLength", 1, "maxLength", 32768,
@@ -73,17 +74,17 @@ public class QueryMcpConfiguration {
         return transport.getRouterFunction();
     }
 
-    private static QueryCompiler.QueryRequest request(ObjectMapper json, Map<String, Object> args) {
+    private static QueryCompiler.QueryRequest request(JsonMapper json, Map<String, Object> args) {
         try { return json.convertValue(args, QueryCompiler.QueryRequest.class); }
-        catch (IllegalArgumentException error) { throw QueryException.invalid(); }
+        catch (IllegalArgumentException | JacksonException error) { throw QueryException.invalid(); }
     }
 
     private static McpStatelessServerFeatures.SyncToolSpecification tool(String name, String description,
-            Map<String, Object> properties, List<String> required, ObjectMapper json,
+            Map<String, Object> properties, List<String> required, JsonMapper json,
             BiFunction<String, Map<String, Object>, Object> call) {
         var schema = Map.<String, Object>of("type", "object", "properties", properties,
                 "required", required, "additionalProperties", false);
-        var tool = McpSchema.Tool.builder().name(name).description(description).inputSchema(schema)
+        var tool = McpSchema.Tool.builder(name, schema).description(description)
                 .annotations(new McpSchema.ToolAnnotations(null, true, false, true, false, false)).build();
         return new McpStatelessServerFeatures.SyncToolSpecification(tool, (context, request) -> {
             Map<String, Object> output;
@@ -102,8 +103,9 @@ public class QueryMcpConfiguration {
                 failed = true; output = Map.of("rscode", "UPSTREAM_UNAVAILABLE", "result", "查询依赖不可用");
             }
             try {
-                return new McpSchema.CallToolResult(List.of(new McpSchema.TextContent(json.writeValueAsString(output))), failed, output, null);
-            } catch (java.io.IOException error) { throw new IllegalStateException("MCP result serialization failed"); }
+                var text = McpSchema.TextContent.builder(json.writeValueAsString(output)).build();
+                return new McpSchema.CallToolResult(List.of(text), failed, output, null);
+            } catch (JacksonException error) { throw new IllegalStateException("MCP result serialization failed"); }
         });
     }
 }

@@ -1,6 +1,6 @@
 package top.aiolife.query;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.stereotype.Component;
 
 import java.nio.ByteBuffer;
@@ -19,8 +19,8 @@ import java.util.Set;
 @Component
 public class QueryAudit {
     private final QueryProperties properties;
-    private final ObjectMapper json;
-    public QueryAudit(QueryProperties properties, ObjectMapper json) { this.properties = properties; this.json = json; }
+    private final JsonMapper json;
+    public QueryAudit(QueryProperties properties, JsonMapper json) { this.properties = properties; this.json = json; }
 
     public synchronized void write(String id, AccessClient.Access access, String event, String fingerprint, int rows) {
         write(id, access, event, fingerprint, rows, "time_record");
