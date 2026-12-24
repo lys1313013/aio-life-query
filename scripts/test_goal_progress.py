@@ -81,6 +81,11 @@ UPDATE time_record SET is_deleted=1 WHERE id=109;
     goal_sql = re.search(r'CREATE TABLE "goal" \(.*?\n[ \t]*\);', schema, re.S).group()
     runner.docker('exec', '-i', postgres, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'aio_life',
                   sql=goal_sql.replace(' COLLATE aio_unicode_ci', '') + "\nINSERT INTO goal(id,user_id,title,target_value,current_value) VALUES(8000,101,'migration-fixture',40,26);\nCREATE TABLE sys_user (id BIGINT PRIMARY KEY,is_deleted SMALLINT DEFAULT 0); INSERT INTO sys_user(id) VALUES(101),(102);")
+    # 与已有数据库升级一致，在旧目标夹具写入后补齐周期列，再交给业务 Mapper 读取。
+    cycles = '\n'.join((SERVER / 'sql/migrations' / script).read_text() for script in (
+        'V20261223_03__goal_cycles.sql', 'V20261223_05__goal_single_view.sql'))
+    runner.docker('exec', '-i', postgres, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'aio_life',
+                  sql='BEGIN;\n' + cycles + '\nCOMMIT;')
     port = runner.docker('port', postgres, '5432').rsplit(':',1)[1]
     env = dict(os.environ, AIO_GOAL_TEST_DB_PASSWORD='fixture-root', AIO_GOAL_TEST_JDBC_URL='jdbc:postgresql://127.0.0.1:' + port + '/aio_life?stringtype=unspecified', AIO_GOAL_TEST_QUERY_URL=url, AIO_GOAL_TEST_EXAMPLES=str(ROOT / 'examples'))
     if os.environ.get('AIO_QUERY_JAVA_HOME'):
