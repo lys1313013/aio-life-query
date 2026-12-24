@@ -5,9 +5,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.net.URI;
-import java.nio.file.Path;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -33,13 +30,12 @@ class FullFieldQueryTest {
         assertEquals("9007199254740993", plan.variables().at("/where/userId/_eq").asString());
         var access = mock(AccessClient.class);
         var store = mock(ExecutionStore.class);
-        var http = mock(BoundedHttp.class);
+        var executor = mock(QueryExecutor.class);
         var audit = mock(QueryAudit.class);
         var user = new AccessClient.Access("9007199254740993", "aio-life-query", "grant", "login", Long.MAX_VALUE);
         if (name.equals("time_record")) when(access.evaluate("token")).thenReturn(user);
         else when(access.evaluate("token", name)).thenReturn(user);
         when(store.acquire(user.userId())).thenReturn(mock(ExecutionStore.Lease.class));
-        when(store.issue(eq(user), anyString(), any())).thenReturn("ticket");
         var row = json.createObjectNode();
         d.fields().forEach((field, definition) -> {
             switch (definition.kind()) {
@@ -50,11 +46,10 @@ class FullFieldQueryTest {
             }
             if (definition.kind().equals("DECIMAL")) row.put(field, "19.99");
         });
-        var upstream = json.createObjectNode();
-        upstream.putObject("data").putArray(d.root()).add(row);
-        when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200, upstream));
-        var service = new QueryService(access, compiler, store, http, audit, new QueryProperties(
-                URI.create("http://auth"), URI.create("http://hasura"), "s".repeat(32), "w".repeat(32), Path.of("unused")), json);
+        var data = json.createObjectNode();
+        data.putArray(d.root()).add(row);
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(data);
+        var service = new QueryService(access, compiler, store, executor, audit, json);
         var result = json.valueToTree(service.execute("token", request)).at("/result/" + d.root() + "/0");
         assertEquals("9007199254740993", result.path("userId").stringValue());
         assertEquals("9007199254740993", result.path("createUser").stringValue());

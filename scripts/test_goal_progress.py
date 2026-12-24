@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Goal scenarios through real gateway / Hasura / Connector / isolated PostgreSQL.
+"""Goal scenarios through real gateway / isolated PostgreSQL.
 
 Uses fictitious users and a local authorization fixture. Optional Java acceptance
 also exercises the business goal controller, actual migration and snapshot writes.
@@ -94,7 +94,7 @@ UPDATE time_record SET is_deleted=1 WHERE id=109;
     with (base / 'goal-business-tests.log').open('w') as log:
         result = subprocess.run(['mvn','-q','-Dtest=GoalGraphqlIntegrationTest','test'],cwd=SERVER,env=env,stdout=log,stderr=subprocess.STDOUT)
     assert result.returncode == 0, 'Business acceptance failed: ' + str(base / 'goal-business-tests.log')
-    print('PASS: Goal controller -> persisted GraphQL -> Query -> Hasura -> Connector -> PostgreSQL; see ' + str(base), flush=True)
+    print('PASS: Goal controller -> persisted GraphQL -> Query -> PostgreSQL; see ' + str(base), flush=True)
 
 
 if __name__ == '__main__':

@@ -8,10 +8,9 @@ import org.springframework.core.io.ClassPathResource;
 import java.util.List;
 import java.util.Map;
 
-/** 目录、查询白名单与 Hasura 元数据共用 datasets.json，禁止全库自动导入。 */
+/** 目录、GraphQL 校验与 Mapper 共用显式的字段和关系白名单。 */
 public final class QueryDatasets {
-    public record Relation(String typeName, String collection, String sourceField, String targetField,
-                           String nativeSql, List<String> outputFields, Map<String, Field> fields) {
+    public record Relation(String typeName, String nativeSql, List<String> outputFields, Map<String, Field> fields) {
         public String boolType() { return typeName + "BoolExp"; }
     }
     public record Field(String column, String kind, String sqlType, boolean nullable) {

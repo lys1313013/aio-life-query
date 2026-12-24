@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地开发：从源码启动网关、Hasura 和 PostgreSQL Connector。
+# 本地开发：从源码启动直连 PostgreSQL 的独立 Query 服务。
 set -euo pipefail
 
 cd -P "$(dirname "${BASH_SOURCE[0]}")"
@@ -35,15 +35,8 @@ export AIO_QUERY_REDIS_HOST="${AIO_QUERY_REDIS_HOST:-${redis_host}}"
 export AIO_QUERY_REDIS_PORT="${AIO_QUERY_REDIS_PORT:-${AIO_LIFE_REDIS_PORT:-6379}}"
 export AIO_QUERY_REDIS_PASSWORD="${AIO_QUERY_REDIS_PASSWORD-${AIO_LIFE_REDIS_PASSWORD:-}}"
 
-AIO_QUERY_WEBHOOK_KEY="${AIO_QUERY_WEBHOOK_KEY:-$(openssl rand -hex 32)}"
-AIO_QUERY_CONNECTOR_KEY="${AIO_QUERY_CONNECTOR_KEY:-$(openssl rand -hex 32)}"
-export AIO_QUERY_SERVICE_KEY AIO_QUERY_WEBHOOK_KEY AIO_QUERY_CONNECTOR_KEY
+export AIO_QUERY_SERVICE_KEY
 export AIO_QUERY_ACCESS_URL="http://host.docker.internal:${SERVER_PORT:-45678}/api/internal/query/access/check-token"
-export AIO_QUERY_HASURA_URL=http://hasura:3000/graphql
-export AIO_QUERY_CONNECTOR_URL=http://postgresql-connector:8080
-export AIO_QUERY_AUTH_WEBHOOK_URL=http://aio-life-query:45680/internal/hasura/auth
-AIO_QUERY_CONFIG_GID="$(id -g)"
-export AIO_QUERY_CONFIG_GID AIO_QUERY_METADATA_DIRECTORY="$PWD/.cache/hasura-local"
 
 compose_pid=""
 cleanup() {
@@ -53,13 +46,17 @@ cleanup() {
     wait "${compose_pid}" 2>/dev/null || true
     "${compose[@]}" down || printf '未能清理本地 Query 容器，请检查 Docker。\n' >&2
   fi
-  rm -rf -- "${AIO_QUERY_METADATA_DIRECTORY}"
+  rmdir .cache/local-running
 }
 
 "${compose[@]}" config --quiet
+if [[ -n "$("${compose[@]}" ps --quiet aio-life-query)" ]]; then
+  printf '本地 Query 已在运行，请先停止原启动进程。\n' >&2
+  exit 1
+fi
 mkdir -p .cache
-if ! mkdir -m 750 "${AIO_QUERY_METADATA_DIRECTORY}"; then
-  printf '无法创建 Query 元数据目录，请确认本地 Query 未在运行。\n' >&2
+if ! mkdir .cache/local-running; then
+  printf '本地 Query 已启动，或 .cache/local-running 仍被占用。\n' >&2
   exit 1
 fi
 trap cleanup EXIT
@@ -67,7 +64,6 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-python3 scripts/build_metadata.py --output "${AIO_QUERY_METADATA_DIRECTORY}"
-COMPOSE_MENU=false "${compose[@]}" up --build --pull never --abort-on-container-exit &
+COMPOSE_MENU=false "${compose[@]}" up --build --pull never --remove-orphans --abort-on-container-exit &
 compose_pid=$!
 wait "${compose_pid}"

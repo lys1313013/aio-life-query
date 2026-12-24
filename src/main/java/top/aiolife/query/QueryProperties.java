@@ -10,9 +10,8 @@ import java.nio.file.Path;
 
 @Validated
 @ConfigurationProperties("aio.query")
-public record QueryProperties(@NotNull URI accessUrl, @NotNull URI hasuraUrl,
+public record QueryProperties(@NotNull URI accessUrl,
                               @NotNull @Size(min = 32) String serviceKey,
-                              @NotNull @Size(min = 32) String webhookKey,
                               @NotNull Path auditDirectory) {
     public static final String RELEASE = "time-record-v5";
     public static final int MAX_DATE_RANGE_DAYS = 366;

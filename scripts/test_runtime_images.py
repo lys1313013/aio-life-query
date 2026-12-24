@@ -2,12 +2,10 @@
 """Release gate: real runtime images, fictitious users, isolated PostgreSQL/Redis."""
 from decimal import Decimal
 import json
-import os
 import re
-from pathlib import Path
 import subprocess
 
-from runtime_test_stack import ROOT, RuntimeStack, docker, metadata, request
+from runtime_test_stack import DATASETS, ROOT, RuntimeStack, docker, request
 
 USER_A = '8000000000000000001'
 USER_B = '8000000000000000002'
@@ -23,7 +21,7 @@ def literal(value):
 
 def fixture():
     lines = []
-    for dataset in metadata.DATASETS:
+    for dataset in DATASETS:
         if dataset.get('nativeSql'):
             continue
         columns = [field['column'] + ' ' + field['sqlType'] + (' NOT NULL' if not field['nullable'] else '')
@@ -99,28 +97,20 @@ def where(dataset):
     return dataset['rangeFields'][0] + ':{_gte:"2026-10-01",_lt:"2026-11-01"}'
 
 
-def check_schema(stack):
-    docker('exec', stack.connector, '/bin/ndc-postgres', 'check-health')
-    response = docker('run', '--rm', '-e', 'CONNECTION_URI=postgresql://unused:unused@127.0.0.1/unused',
-        '-v', str(stack.config) + ':/etc/connector:ro', '--group-add', str(os.getgid()),
-        os.environ.get('AIO_QUERY_CONNECTOR_IMAGE', 'aio-life-query-postgresql-connector:local'),
-        'print-schema-and-capabilities', '--configuration', '/etc/connector')
-    actual = json.loads(response)['schema']
-    expected = json.loads((stack.config / 'ndc-schema.json').read_text())
-    for schema in [actual, expected]: schema['collections'].sort(key=lambda item: item['name'])
-    assert actual == expected, 'Generated schema differs from the official connector'
-    assert actual['procedures'] == [] and actual['request_arguments'] is None
-    print('PASS official schema, disabled mutations and request connection overrides', flush=True)
-
-
 def check_rows(stack):
-    for dataset in metadata.DATASETS:
+    for dataset in DATASETS:
         stack.reset_rates()
         selections = ' '.join(dataset['fields'])
         graphql = '{' + dataset['root'] + '(where:{' + where(dataset) + '}){' + selections + '}}'
         rows = stack.query({'query': graphql})[dataset['root']]
         other = stack.query({'query': graphql}, 'user-b')[dataset['root']]
         expected = 1 if dataset.get('nativeSql') else 2
+        if dataset['name'] == 'b_video':
+            assert rows[0]['pagesInfo'] == {'fixture': True, 'pages': [1, 2]}
+            assert rows[0]['createdAt'] == '2026-10-01T10:00:00'
+        if dataset['name'] == 'income_month':
+            assert rows[0]['id'] == USER_A + ':22:2026-10-01'
+            assert rows[0]['monthlyAmount'] == '40.01'
         assert len(rows) == expected and len(other) == 1, (dataset['name'], rows, other)
         assert all(row['userId'] == USER_A and row['isDeleted'] == 0 for row in rows)
         assert all(row['userId'] == USER_B for row in other)
@@ -130,6 +120,11 @@ def check_rows(stack):
             assert [row['id'] for row in rows] == ['30001'] and [row['id'] for row in other] == ['30002']
         stats = '{' + dataset['statsRoot'] + '(where:{' + where(dataset) + '}){count}}'
         assert stack.query({'query': stats})[dataset['statsRoot']]['count'] == str(expected)
+        for additional in ['userId:{_eq:"' + USER_B + '"}', 'isDeleted:{_eq:1}']:
+            def narrow(document):
+                return document.replace('where:{', 'where:{' + additional + ',')
+            assert stack.query({'query': narrow(graphql)})[dataset['root']] == []
+            assert stack.query({'query': narrow(stats)})[dataset['statsRoot']]['count'] == '0'
         empty = (stats.replace('2026-10-01', '2099-10-01').replace('2026-11-01', '2099-11-01')
                  if dataset['rangeFields'] else stats.replace('movie_top250', 'missing_ranking'))
         assert stack.query({'query': empty})[dataset['statsRoot']]['count'] == '0'
@@ -181,8 +176,6 @@ def check_movie_rankings(stack):
 
 def check_boundaries(stack):
     stack.reset_rates()
-    assert request(stack.connector_url + '/schema')[0] == 401
-    assert request(stack.engine_url + '/graphql', {'query':'{__typename}'})[0] in [401, 403]
     assert request(stack.url + '/api/v1/datasets')[0] == 401
     body = {'query':'{timeRecordStats(where:{date:{_gte:"2026-10-01",_lt:"2026-11-01"}}){count}}'}
     assert request(stack.url + '/api/v1/queries/execute', body, 'user-a')[0] == 200
@@ -202,20 +195,55 @@ def check_boundaries(stack):
         assert result.returncode != 0 and ('permission denied' in result.stderr or 'read-only' in result.stderr), result.stderr
     deadline = subprocess.run(['docker','exec','-e','PGPASSWORD=fixture-read',stack.postgres,'psql','-h','127.0.0.1','-U','fixture_read','-d','aio_life','-c','SELECT pg_sleep(6)'],capture_output=True,text=True,timeout=9)
     assert deadline.returncode != 0 and 'statement timeout' in deadline.stderr
-    image = os.environ.get('AIO_QUERY_CONNECTOR_IMAGE', 'aio-life-query-postgresql-connector:local')
-    missing = subprocess.run(['docker','run','--rm',image],capture_output=True,text=True)
-    assert missing.returncode == 64 and 'HASURA_SERVICE_TOKEN_SECRET' in missing.stderr
-    print('PASS authentication, revoked credential, published datasets, readonly columns, timeout and fail-closed startup', flush=True)
+    print('PASS authentication, revoked credential, published datasets, readonly columns and timeout', flush=True)
+
+
+def check_direct_execution(stack):
+    stack.reset_rates()
+
+    def admin(sql):
+        return docker('exec', '-i', stack.postgres, 'psql', '-v', 'ON_ERROR_STOP=1',
+                      '-U', 'postgres', '-d', 'aio_life', '-At', sql=sql)
+
+    assert admin("SELECT DISTINCT usename FROM pg_stat_activity WHERE application_name='aio-life-query'") == 'fixture_read'
+    # Long GraphQL names are bound as JSON keys, not truncated to PostgreSQL identifiers.
+    alias = 'field_' + 'x' * 80
+    criteria = {'date': {'_gte': '2026-10-01', '_lt': '2026-11-01'}}
+    query = ('query Test($where:TimeRecordBoolExp!,$order:[TimeRecordOrderBy!]!)'
+             '{rows:timeRecords(where:$where,orderBy:$order,limit:1,offset:1){' + alias + ':id}}')
+    result = stack.query({'query': query, 'variables': {'where': criteria, 'order': [{'id': 'Desc'}]}})
+    assert result == {'rows': [{alias: '9007199254740993'}]}, result
+    admin("UPDATE time_record SET title='Alice''s 阅读' WHERE id=9007199254740993")
+    criteria['title'] = {'_eq': "Alice's 阅读"}
+    body = {'query': 'query T($where:TimeRecordBoolExp!){timeRecords(where:$where){id title}}',
+            'variables': {'where': criteria}}
+    assert stack.query(body)['timeRecords'] == [{'id': '9007199254740993', 'title': "Alice's 阅读"}]
+    amount = '{eventRecords(where:{eventDate:{_gte:"2026-10-01",_lt:"2026-11-01"},ticketPrice:{_gte:"20.00",_lte:"20.02"}}){price:ticketPrice}}'
+    assert stack.query({'query': amount}) == {'eventRecords': [{'price': '20.02'}]}
+    admin("UPDATE time_record SET description=repeat('字', 340000) WHERE id=9007199254740994")
+    large = {'query': '{timeRecords(where:{date:{_gte:"2026-10-01",_lt:"2026-11-01"}}){id description}}'}
+    status, response = request(stack.url + '/graphql', large, 'user-a')
+    assert status == 503 and 'data' not in response, response.get('errors')
+    assert response['errors'][0]['extensions']['code'] == 'UPSTREAM_UNAVAILABLE'
+    admin("REVOKE SELECT (title) ON public.time_record FROM fixture_read")
+    status, response = request(stack.url + '/graphql', body, 'user-a')
+    assert status == 502 and 'data' not in response, response
+    assert response['errors'][0]['extensions']['code'] == 'UPSTREAM_QUERY_FAILED'
+    assert not any(part in str(response) for part in ['permission', 'Alice', 'title', 'time_record', 'SELECT'])
+    admin("GRANT SELECT (title) ON public.time_record TO fixture_read")
+    assert len(stack.query(body)['timeRecords']) == 1
+    assert not any('Alice' in file.read_text() for file in (stack.base / 'audit').glob('*.jsonl'))
+    print('PASS dedicated database role, aliases, pagination, literal binding, numeric filtering, byte limit and permission error recovery', flush=True)
 
 
 def main():
     with RuntimeStack(fixture(), users=(USER_A, USER_B)) as stack:
-        check_schema(stack)
         check_rows(stack)
         check_relations_and_money(stack)
         check_movie_rankings(stack)
         check_boundaries(stack)
-        (stack.base / 'result.json').write_text(json.dumps({'result':'passed','datasets':len(metadata.DATASETS),'identities':[USER_A,USER_B],'productionDataUsed':False}) + '\n')
+        check_direct_execution(stack)
+        (stack.base / 'result.json').write_text(json.dumps({'result':'passed','datasets':len(DATASETS),'identities':[USER_A,USER_B],'productionDataUsed':False}) + '\n')
         print('PASS formal runtime release acceptance; evidence: ' + str(stack.base), flush=True)
 
 

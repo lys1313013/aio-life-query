@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.net.URI;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,8 +27,8 @@ class CategoryRelationshipTest {
         assertEquals("休息", plan.variables().at("/where/category/name/_eq").asString());
         assertEquals(0, plan.variables().at("/where/startMinute/_eq").asInt());
         assertEquals(java.util.Map.of("id", "id", "name", "name"), plan.relationSelections().get("category"));
-        assertTrue(compile("{timeRecordStats(where:{"+range+",category:{name:{_eq:\"休息\"}}}){count}}").query()
-                .contains("filter: {where: $where}"));
+        var stats = compile("{timeRecordStats(where:{"+range+",category:{name:{_eq:\"休息\"}}}){count}}");
+        assertEquals("休息", stats.variables().at("/where/category/name/_eq").stringValue());
     }
 
     @Test void goalExampleFiltersBySuppliedNameWithoutResolvingAnId() throws Exception {
@@ -64,24 +63,21 @@ class CategoryRelationshipTest {
 
     @Test void normalizesNestedAliasesAndRejectsMalformedUpstreamObjects() throws Exception {
         var access = mock(AccessClient.class); var store = mock(ExecutionStore.class);
-        var http = mock(BoundedHttp.class); var audit = mock(QueryAudit.class);
-        var properties = new QueryProperties(URI.create("http://auth"), URI.create("http://hasura"),
-                "s".repeat(32), "w".repeat(32), Path.of("unused"));
-        var service = new QueryService(access, new QueryCompiler(json), store, http, audit, properties, json);
+        var executor = mock(QueryExecutor.class); var audit = mock(QueryAudit.class);
+        var service = new QueryService(access, new QueryCompiler(json), store, executor, audit, json);
         var user = new AccessClient.Access("101", "aio-life-query", "grant", "login", Long.MAX_VALUE);
         when(access.evaluate("token")).thenReturn(user);
         when(store.acquire("101")).thenReturn(mock(ExecutionStore.Lease.class));
-        when(store.issue(eq(user), anyString(), any())).thenReturn("ticket");
         var request = new QueryCompiler.GraphqlRequest("{rows:timeRecords(where:{"+range+"}){kind:category{key:id label:name}}}", null, null, null);
-        when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200,
-                json.readTree("{\"data\":{\"rows\":[{\"kind\":{\"key\":9007199254740993,\"label\":\"休息\"}},{\"kind\":null}]}}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\"rows\":[{\"kind\":{\"key\":9007199254740993,\"label\":\"休息\"}},{\"kind\":null}]}"));
         var result = json.valueToTree(service.executeGraphql("token", request));
         assertEquals("9007199254740993", result.at("/data/rows/0/kind/key").asString());
         assertTrue(result.at("/data/rows/1/kind").isNull());
         for (String category : new String[]{"[]", "{\"key\":null,\"label\":\"休息\"}", "{\"key\":1,\"label\":2}",
                 "{\"key\":1}", "{\"key\":1,\"label\":\"休息\",\"userId\":102}"}) {
-            when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200,
-                    json.readTree("{\"data\":{\"rows\":[{\"kind\":"+category+"}]}}")));
+            when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                    (ObjectNode) json.readTree("{\"rows\":[{\"kind\":"+category+"}]}"));
             assertEquals("UPSTREAM_QUERY_FAILED", assertThrows(QueryException.class,
                     () -> service.executeGraphql("token", request)).code());
         }

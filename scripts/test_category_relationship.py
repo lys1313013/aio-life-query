@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Category acceptance on the same pinned runtime images used for publication."""
+"""Category acceptance on isolated PostgreSQL and Redis with the packaged Query JAR."""
 import json
 import subprocess
 from runtime_test_stack import ROOT, RuntimeStack, docker, request

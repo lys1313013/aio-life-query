@@ -2,6 +2,7 @@ package top.aiolife.query;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
@@ -13,7 +14,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -21,12 +21,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyMap;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -53,23 +49,18 @@ class QueryTransportContractTest {
         QueryCompiler compiler = new QueryCompiler(json);
         AccessClient access = mock(AccessClient.class);
         ExecutionStore store = mock(ExecutionStore.class);
-        BoundedHttp http = mock(BoundedHttp.class);
+        QueryExecutor executor = mock(QueryExecutor.class);
         QueryAudit audit = mock(QueryAudit.class);
-        QueryProperties properties = new QueryProperties(
-                URI.create("http://auth"), URI.create("http://hasura"),
-                "s".repeat(32), "w".repeat(32), Path.of("unused"));
-        QueryService service = new QueryService(access, compiler, store, http, audit, properties, json);
+        QueryService service = new QueryService(access, compiler, store, executor, audit, json);
         AccessClient.Access user = new AccessClient.Access(
                 USER_ID, "aio-life-query", "fixture", "login", Long.MAX_VALUE);
 
         doReturn(user).when(access).evaluate(TOKEN);
         when(store.acquire(user.userId())).thenReturn(mock(ExecutionStore.Lease.class));
-        when(store.issue(eq(user), anyString(), any())).thenReturn("ticket");
-        when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(
-                new BoundedHttp.Response(200,
-                        json.readTree("{\"data\":{\"timeRecords\":[{\"id\":9007199254740993}]}}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\"timeRecords\":[{\"id\":9007199254740993}]}"));
 
-        MockMvc rest = MockMvcBuilders.standaloneSetup(new QueryController(service, properties))
+        MockMvc rest = MockMvcBuilders.standaloneSetup(new QueryController(service))
                 .setControllerAdvice(new QueryErrors())
                 .addFilters(new RequestBoundaryFilter())
                 .setMessageConverters(new JacksonJsonHttpMessageConverter(json))

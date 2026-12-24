@@ -1,13 +1,10 @@
 package top.aiolife.query;
 
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.net.URI;
-import java.nio.file.Path;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -17,15 +14,13 @@ class LifeDatasetServiceTest {
     private final JsonMapper json = new JsonMapper();
     private final AccessClient access = mock(AccessClient.class);
     private final ExecutionStore store = mock(ExecutionStore.class);
-    private final BoundedHttp http = mock(BoundedHttp.class);
+    private final QueryExecutor executor = mock(QueryExecutor.class);
     private final QueryAudit audit = mock(QueryAudit.class);
     private final AccessClient.Access user = new AccessClient.Access("9007199254740993","aio-life-query","fixture","login",Long.MAX_VALUE);
     private final QueryService service;
     LifeDatasetServiceTest() throws Exception {
-        service = new QueryService(access,new QueryCompiler(json),store,http,audit,
-            new QueryProperties(URI.create("http://auth"),URI.create("http://hasura"),"s".repeat(32),"w".repeat(32),Path.of("unused")),json);
+        service = new QueryService(access,new QueryCompiler(json),store,executor,audit, json);
         when(store.acquire(user.userId())).thenReturn(mock(ExecutionStore.Lease.class));
-        when(store.issue(eq(user),anyString(),any())).thenReturn("ticket");
     }
     private QueryCompiler.Request request(QueryDatasets.Dataset dataset, String fields) {
         return new QueryCompiler.Request(dataset.domain(),dataset.release(),dataset.release(),"Recent",
@@ -36,8 +31,8 @@ class LifeDatasetServiceTest {
     void detailsPreserveIdsAndAuthorizeTheDatasetOnce(String name) throws Exception {
         var dataset=QueryDatasets.named(name);
         when(access.evaluate("token",name)).thenReturn(user);
-        when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,
-            json.readTree("{\"data\":{\""+dataset.root()+"\":[{\"id\":9007199254740993}]}}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\""+dataset.root()+"\":[{\"id\":9007199254740993}]}"));
         var result=json.valueToTree(service.execute("token",request(dataset,"id")));
         assertEquals("9007199254740993",result.at("/result/"+dataset.root()+"/0/id").stringValue());
         assertEquals(dataset.release(),result.path("schemaVersion").asString());
@@ -74,11 +69,11 @@ class LifeDatasetServiceTest {
 
     @Test void currencyStaysExactAndUndeclaredFieldsAreRejected() throws Exception {
         var dataset=QueryDatasets.named("event_record"); when(access.evaluate("token","event_record")).thenReturn(user);
-        when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,
-            json.readTree("{\"data\":{\"eventRecords\":[{\"id\":\"1\",\"ticketPrice\":\"12345678.99\"}]}}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\"eventRecords\":[{\"id\":\"1\",\"ticketPrice\":\"12345678.99\"}]}"));
         assertEquals("12345678.99",json.valueToTree(service.execute("token",request(dataset,"id ticketPrice"))).at("/result/eventRecords/0/ticketPrice").stringValue());
-        when(http.post(any(),anyMap(),any(),anyInt(),anyInt())).thenReturn(new BoundedHttp.Response(200,
-            json.readTree("{\"data\":{\"eventRecords\":[{\"id\":\"1\",\"ticketPrice\":\"19.99\",\"orderNumber\":\"private\"}]}}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\"eventRecords\":[{\"id\":\"1\",\"ticketPrice\":\"19.99\",\"orderNumber\":\"private\"}]}"));
         assertThrows(QueryException.class,()->service.execute("token",request(dataset,"id ticketPrice")));
     }
 
@@ -102,11 +97,5 @@ class LifeDatasetServiceTest {
         assertFalse(detail.at("/relations/category/fields").has("userId"));
         for (String secret : new String[]{"nativeSql", "sourceField", "targetField", "collection", "sqlType", "column"})
             assertFalse(detail.toString().contains("\"" + secret + "\""), secret);
-    }
-
-    @Test void webhookUsesOnlyTheDatasetStoredInTheSingleUseTicket() {
-        when(store.consume("ticket")).thenReturn(new ExecutionStore.Ticket(user,"query","hash","movie-v3",Long.MAX_VALUE,"movie"));
-        assertEquals(Map.of("x-hasura-role","ai_movie_reader","x-hasura-user-id",user.userId()),service.webhook("ticket"));
-        verifyNoInteractions(access);
     }
 }

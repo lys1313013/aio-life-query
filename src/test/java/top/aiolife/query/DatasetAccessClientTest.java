@@ -17,7 +17,7 @@ import static org.mockito.Mockito.*;
 class DatasetAccessClientTest {
     private final JsonMapper json=new JsonMapper();
     private final BoundedHttp http=mock(BoundedHttp.class);
-    private final AccessClient client=new AccessClient(http,new QueryProperties(URI.create("http://auth"),URI.create("http://hasura"),"s".repeat(32),"w".repeat(32),Path.of("unused")));
+    private final AccessClient client=new AccessClient(http,new QueryProperties(URI.create("http://auth"),"s".repeat(32),Path.of("unused")));
     private Map<String,Object> decision(String role,String scope) {
         return Map.of("userId","9007199254740993","appId","aio-life-query","role",role,"scopes",List.of(scope),"credentialId","a".repeat(32),"credentialType","login","expiresAt",Long.MAX_VALUE);
     }
@@ -41,7 +41,7 @@ class DatasetAccessClientTest {
                 .thenReturn(new BoundedHttp.Response(200, envelope));
         var store = mock(ExecutionStore.class);
         var audit = mock(QueryAudit.class);
-        var service = new QueryService(client, null, store, http, audit, null, json);
+        var service = new QueryService(client, null, store, mock(QueryExecutor.class), audit, json);
         var result = json.valueToTree(service.modelOverview("token"));
         assertEquals(1, result.size());
         assertEquals("time_record", result.at("/0/name").stringValue());

@@ -6,4 +6,4 @@ JOIN public.creative_work w ON w.id = i.creative_work_id AND w.is_deleted = 0
     AND w.platform = 'douban' AND w.resource_type = 'movie_subject'
 JOIN public.movie m ON m.platform = w.platform AND m.external_key = w.external_key
     AND m.is_deleted = 0 AND m.status = 'completed'
-WHERE l.is_deleted = 0
+WHERE l.is_deleted = 0 AND m.user_id = CAST(#{userId} AS bigint)

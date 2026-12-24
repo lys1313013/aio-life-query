@@ -19,15 +19,14 @@ public class QueryService {
     private final AccessClient access;
     private final QueryCompiler compiler;
     private final ExecutionStore store;
-    private final BoundedHttp http;
+    private final QueryExecutor executor;
     private final QueryAudit audit;
-    private final QueryProperties properties;
     private final JsonMapper json;
 
-    public QueryService(AccessClient access, QueryCompiler compiler, ExecutionStore store, BoundedHttp http,
-                        QueryAudit audit, QueryProperties properties, JsonMapper json) {
-        this.access = access; this.compiler = compiler; this.store = store; this.http = http;
-        this.audit = audit; this.properties = properties; this.json = json;
+    public QueryService(AccessClient access, QueryCompiler compiler, ExecutionStore store, QueryExecutor executor,
+                        QueryAudit audit, JsonMapper json) {
+        this.access = access; this.compiler = compiler; this.store = store; this.executor = executor;
+        this.audit = audit; this.json = json;
     }
 
     public Object catalog(String token, String name) {
@@ -129,19 +128,10 @@ public class QueryService {
         try {
             writeAudit(queryId, user, "STARTED", null, 0, dataset);
             QueryCompiler.Plan plan = compiler.compile(request);
-            fingerprint = ExecutionStore.hash(plan.query());
+            fingerprint = QueryAudit.fingerprint(plan.shape());
             try (var lease = store.acquire(user.userId())) {
-                String ticket = store.issue(user, queryId, plan);
-                BoundedHttp.Response response;
-                try {
-                    response = http.post(properties.hasuraUrl(), Map.of("Authorization", "Bearer " + ticket),
-                            Map.of("operationName", "AioQuery", "query", plan.query(), "variables", plan.variables()), 1_000_000, 10);
-                } finally { store.discard(ticket); }
-                var body = response.body();
-                if (response.status() != 200 || body == null || body.has("errors") || !body.path("data").isObject()) {
-                    throw new QueryException("UPSTREAM_QUERY_FAILED", 502, "查询执行失败，未返回部分结果");
-                }
-                ObjectNode data = (ObjectNode) body.path("data");
+                if (user.expiresAt() <= Instant.now().getEpochSecond()) throw QueryException.denied();
+                ObjectNode data = executor.execute(plan, user.userId());
                 if (data.size() != 1 || !data.has(plan.responseKey())) throw badResult();
                 JsonNode result = data.path(plan.responseKey());
                 int rows;
@@ -164,13 +154,6 @@ public class QueryService {
             writeAudit(queryId, user, error instanceof QueryException qe ? qe.code() : "DEPENDENCY_FAILURE", fingerprint, 0, dataset);
             throw error;
         }
-    }
-
-    public Map<String, String> webhook(String ticket) {
-        var execution = store.consume(ticket);
-        var dataset = QueryDatasets.named(execution.dataset());
-        // 票据保存入口鉴权结果；消费时检查有效期、发布版本和一次性使用，不再请求用户鉴权。
-        return Map.of("x-hasura-role", dataset.role(), "x-hasura-user-id", execution.access().userId());
     }
 
     private void writeAudit(String id, AccessClient.Access user, String event, String fingerprint, int rows, QueryDatasets.Dataset dataset) {

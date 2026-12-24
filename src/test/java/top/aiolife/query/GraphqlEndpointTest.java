@@ -2,6 +2,7 @@ package top.aiolife.query;
 
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -11,8 +12,6 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.net.URI;
-import java.nio.file.Path;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.*;
@@ -24,24 +23,21 @@ class GraphqlEndpointTest {
     private final JsonMapper json = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
     private final AccessClient access = mock(AccessClient.class);
     private final ExecutionStore store = mock(ExecutionStore.class);
-    private final BoundedHttp http = mock(BoundedHttp.class);
+    private final QueryExecutor executor = mock(QueryExecutor.class);
     private final QueryAudit audit = mock(QueryAudit.class);
     private final AccessClient.Access user = new AccessClient.Access("9007199254740993", "aio-life-query", "grant", "login", Long.MAX_VALUE);
     private static final String QUERY = "{ timeRecords(where:{date:{_gte:\"2026-09-01\",_lt:\"2026-10-01\"}}){id} }";
     private MockMvc mvc;
 
     @BeforeEach void setup() throws Exception {
-        var properties = new QueryProperties(URI.create("http://auth/evaluate"), URI.create("http://hasura/graphql"),
-                "s".repeat(32), "w".repeat(32), Path.of("unused"));
-        var service = new QueryService(access, new QueryCompiler(json), store, http, audit, properties, json);
+        var service = new QueryService(access, new QueryCompiler(json), store, executor, audit, json);
         mvc = MockMvcBuilders.standaloneSetup(new GraphqlController(service))
                 .setControllerAdvice(new QueryErrors()).addFilters(new RequestBoundaryFilter())
                 .setMessageConverters(new JacksonJsonHttpMessageConverter(json)).build();
         when(access.evaluate("token")).thenReturn(user);
         when(store.acquire(user.userId())).thenReturn(mock(ExecutionStore.Lease.class));
-        when(store.issue(eq(user), anyString(), any())).thenReturn("ticket");
-        when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(
-                new BoundedHttp.Response(200, json.readTree("{\"data\":{\"timeRecords\":[{\"id\":9007199254740993}]}}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\"timeRecords\":[{\"id\":9007199254740993}]}"));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder query(String query) throws Exception {
@@ -49,7 +45,7 @@ class GraphqlEndpointTest {
                 .accept("application/graphql-response+json").content(json.writeValueAsBytes(Map.of("query", query)));
     }
 
-    @Test void anonymousQueryUsesSharedAuthorizationTicketAuditAndGraphqlEnvelope() throws Exception {
+    @Test void anonymousQueryUsesSharedAuthorizationAuditAndGraphqlEnvelope() throws Exception {
         mvc.perform(query(QUERY)).andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("application/graphql-response+json"))
                 .andExpect(header().string("Cache-Control", "no-store"))
@@ -60,15 +56,14 @@ class GraphqlEndpointTest {
         verify(access).evaluate("token");
         verifyNoMoreInteractions(access);
         verify(store, times(1)).rate(user.userId());
-        verify(http).post(any(), eq(Map.of("Authorization", "Bearer ticket")), any(), anyInt(), anyInt());
-        verify(store).discard("ticket");
+        verify(executor).execute(any(), eq(user.userId()));
         verify(audit).write(anyString(), eq(user), eq("SUCCEEDED"), anyString(), eq(1));
     }
 
     @Test void namedQuerySupportsVariablesAliasesAndJsonClients() throws Exception {
         String query = "query Recent($start:String!,$end:String!){rows:timeRecords(where:{date:{_gte:$start,_lt:$end}}){key:id}}";
-        when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200,
-                json.readTree("{\"data\":{\"rows\":[{\"key\":\"r1\"}]}}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\"rows\":[{\"key\":\"r1\"}]}"));
         mvc.perform(post("/graphql").header("Authorization", "Bearer token").contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("query", query,
                                 "operationName", "Recent", "variables", Map.of("start", "2026-09-01", "end", "2026-10-01")))))
@@ -85,8 +80,8 @@ class GraphqlEndpointTest {
                 String query = "query Q { " + root + "(where:{" + filter + "}){"
                         + (root.equals(dataset.root()) ? "id" : "count") + "} }";
                 String data = root.equals(dataset.root()) ? "[]" : "{\"count\":\"0\"}";
-                when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200,
-                        json.readTree("{\"data\":{\"" + root + "\":" + data + "}}")));
+                when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                        (ObjectNode) json.readTree("{\"" + root + "\":" + data + "}"));
                 mvc.perform(query(query)).andExpect(status().isOk())
                         .andExpect(jsonPath("$.extensions.dataset").value(dataset.name()));
             }
@@ -99,15 +94,14 @@ class GraphqlEndpointTest {
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.errors[0].extensions.code").value("AUTH_REQUIRED"));
         when(access.evaluate("token")).thenThrow(new QueryException("AUTH_REQUIRED", 401, "凭据已失效"));
         mvc.perform(query(QUERY)).andExpect(status().isUnauthorized());
-        verifyNoInteractions(store, audit, http);
+        verifyNoInteractions(store, audit, executor);
     }
 
     @Test void revocationAppliesToTheNextRequest() throws Exception {
         doReturn(user).doThrow(QueryException.denied()).when(access).evaluate("token");
         mvc.perform(query(QUERY)).andExpect(status().isOk()).andExpect(jsonPath("$.data.timeRecords").isArray());
         mvc.perform(query(QUERY)).andExpect(status().isForbidden()).andExpect(jsonPath("$.data").doesNotExist());
-        verify(store).discard("ticket");
-        verify(http).post(any(), anyMap(), any(), anyInt(), anyInt());
+        verify(executor).execute(any(), eq(user.userId()));
     }
 
     @ParameterizedTest
@@ -121,11 +115,11 @@ class GraphqlEndpointTest {
             "query A { timeRecords {id} } query B { timeRecords {id} }",
             "query Q { ...F } fragment F on Query { timeRecords {id} }"
     })
-    void unsupportedOperationsCannotReachHasura(String query) throws Exception {
+    void unsupportedOperationsCannotReachDatabase(String query) throws Exception {
         mvc.perform(query(query)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].extensions.code").value("QUERY_UNSUPPORTED"))
                 .andExpect(jsonPath("$.data").doesNotExist());
-        verifyNoInteractions(http);
+        verifyNoInteractions(executor);
     }
 
     @Test void mismatchedOperationAndUnsupportedExtensionsAreRejected() throws Exception {
@@ -137,17 +131,17 @@ class GraphqlEndpointTest {
                             .content(json.writeValueAsBytes(body)))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors").isArray());
         }
-        verifyNoInteractions(http);
+        verifyNoInteractions(executor);
     }
 
-    @Test void forgedHasuraHeadersAndOversizedBodiesUseGraphqlErrorsBeforeExecution() throws Exception {
+    @Test void forgedIdentityHeadersAndOversizedBodiesUseGraphqlErrorsBeforeExecution() throws Exception {
         mvc.perform(query(QUERY).header("X-Hasura-User-Id", "2"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.errors[0].extensions.code").value("ACCESS_DENIED"));
         mvc.perform(query(QUERY).content("x".repeat(65537)))
                 .andExpect(status().isContentTooLarge()).andExpect(jsonPath("$.errors[0].extensions.code").value("QUERY_LIMIT_EXCEEDED"));
         mvc.perform(query(QUERY).header("Content-Encoding", "gzip"))
                 .andExpect(status().isContentTooLarge()).andExpect(jsonPath("$.errors").isArray());
-        verifyNoInteractions(access, store, audit, http);
+        verifyNoInteractions(access, store, audit, executor);
     }
 
     @Test void methodMediaTypeAndMalformedJsonHaveHttpErrors() throws Exception {
@@ -156,16 +150,16 @@ class GraphqlEndpointTest {
                 .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.errors").isArray());
         mvc.perform(query(QUERY).content("{"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors").isArray());
-        verifyNoInteractions(access, http);
+        verifyNoInteractions(access, executor);
     }
 
-    @Test void rateLimitAndUpstreamPartialFailureNeverReturnData() throws Exception {
+    @Test void rateLimitAndMalformedResultsNeverReturnData() throws Exception {
         doThrow(new QueryException("QUERY_LIMIT_EXCEEDED", 429, "请求过于频繁")).when(store).rate(user.userId());
         mvc.perform(query(QUERY)).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.data").doesNotExist());
-        verifyNoInteractions(audit, http);
+        verifyNoInteractions(audit, executor);
         doNothing().when(store).rate(user.userId());
-        when(http.post(any(), anyMap(), any(), anyInt(), anyInt())).thenReturn(new BoundedHttp.Response(200,
-                json.readTree("{\"data\":{\"timeRecords\":[]},\"errors\":[{\"message\":\"secret\"}]}")));
+        when(executor.execute(any(), eq(user.userId()))).thenReturn(
+                (ObjectNode) json.readTree("{\"timeRecords\":[{\"unexpected\":\"secret\"}]}"));
         mvc.perform(query(QUERY)).andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.errors[0].extensions.code").value("UPSTREAM_QUERY_FAILED"))
                 .andExpect(jsonPath("$.data").doesNotExist());

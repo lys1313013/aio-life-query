@@ -26,6 +26,7 @@ public class RequestBoundaryFilter extends OncePerRequestFilter {
         response.setHeader("Cache-Control", "no-store");
         if (request.getRequestURI().startsWith("/api/") || request.getRequestURI().equals("/mcp")
                 || request.getRequestURI().equals("/graphql")) {
+            // 对外接口仍拒绝保留的身份头，不从请求头提取用户或执行角色。
             boolean injected = Collections.list(request.getHeaderNames()).stream().anyMatch(name -> name.toLowerCase(Locale.ROOT).startsWith("x-hasura-"));
             if (injected) { reject(request, response, 403, "ACCESS_DENIED"); return; }
         }

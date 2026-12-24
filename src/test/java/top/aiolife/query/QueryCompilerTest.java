@@ -39,13 +39,13 @@ class QueryCompilerTest {
         var plan = compiler.compile(request("query Q($start:String!,$end:String!,$n:Int!){ rows:timeRecords(where:{date:{_gte:$start,_lt:$end}},limit:$n){ recordId:id categoryId durationMinutes } }", vars));
         assertEquals("rows", plan.responseKey()); assertEquals(2, plan.limit());
         assertEquals("id", plan.selectedFields().get("recordId"));
-        assertFalse(plan.query().contains("2026-09"));
+        assertFalse(plan.shape().contains("2026-09"));
         assertEquals("Asc", plan.variables().path("orderBy").get(1).path("id").asString());
     }
 
     @Test void supportsExplicitAggregateWithoutLoadingDetails() {
         var plan = compiler.compile(request("query Q { timeRecordStats(where:{date:{_gte:\"2026-09-01\",_lt:\"2026-10-01\"}}) { count durationMinutes { sum } } }", null));
-        assertEquals("timeRecordStats", plan.root()); assertFalse(plan.query().contains("timeRecords("));
+        assertEquals("timeRecordStats", plan.root()); assertFalse(plan.shape().contains("timeRecords("));
     }
 
     @ParameterizedTest

@@ -18,8 +18,7 @@ class QueryAuditTest {
     private final JsonMapper json = new JsonMapper();
 
     private QueryAudit audit(Path directory) {
-        return new QueryAudit(new QueryProperties(URI.create("http://localhost/auth"), URI.create("http://localhost/graphql"),
-                "s".repeat(32), "w".repeat(32), directory), json);
+        return new QueryAudit(new QueryProperties(URI.create("http://localhost/auth"), "s".repeat(32), directory), json);
     }
 
     @Test void createsPrivateDirectoryAndFileAndPreservesAppend() throws Exception {

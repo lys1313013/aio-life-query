@@ -9,9 +9,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.net.URI;
-import java.nio.file.Path;
-
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -21,9 +18,7 @@ class RequestBoundaryTest {
     private MockMvc mvc;
 
     @BeforeEach void setup() {
-        var properties = new QueryProperties(URI.create("http://localhost/access"), URI.create("http://localhost/graphql"),
-                "fixture-service-key-at-least-32-characters", "fixture-webhook-key-at-least-32-characters", Path.of("target/audit"));
-        mvc = MockMvcBuilders.standaloneSetup(new QueryController(service, properties))
+        mvc = MockMvcBuilders.standaloneSetup(new QueryController(service))
                 .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()))
                 .setControllerAdvice(new QueryErrors()).addFilters(new RequestBoundaryFilter()).build();
     }
@@ -37,16 +32,6 @@ class RequestBoundaryTest {
     @Test void oversizedRequestIsRejectedBeforeParsing() throws Exception {
         mvc.perform(post("/api/v1/queries/execute").contentType(MediaType.APPLICATION_JSON).content("x".repeat(65537)))
                 .andExpect(status().isContentTooLarge());
-        verifyNoInteractions(service);
-    }
-
-    @Test void webhookRequiresSeparateSecretAndRejectsAmbiguousAuthorization() throws Exception {
-        String headers = "{\"headers\":{\"authorization\":\"Bearer ticket\",\"Authorization\":\"Bearer another\"}}";
-        mvc.perform(post("/internal/hasura/auth").contentType(MediaType.APPLICATION_JSON).content(headers))
-                .andExpect(status().isForbidden());
-        mvc.perform(post("/internal/hasura/auth").header("X-AIO-Webhook-Key", "fixture-webhook-key-at-least-32-characters")
-                        .contentType(MediaType.APPLICATION_JSON).content(headers))
-                .andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }
 }

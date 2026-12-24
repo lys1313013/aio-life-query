@@ -36,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -54,14 +55,9 @@ public class QueryCompiler {
     public record Request(String domain, String schemaVersion, String policyVersion,
                           String operationName, String query, ObjectNode variables) {}
     public record GraphqlRequest(String query, String operationName, ObjectNode variables, ObjectNode extensions) {}
-    public record Plan(String query, ObjectNode variables, String responseKey, String root,
+    public record Plan(String shape, ObjectNode variables, String responseKey, String root,
                        Map<String, String> selectedFields, int limit, String dataset,
-                       Map<String, Map<String, String>> relationSelections) {
-        public Plan(String query, ObjectNode variables, String responseKey, String root,
-                    Map<String, String> selectedFields, int limit, String dataset) {
-            this(query, variables, responseKey, root, selectedFields, limit, dataset, Map.of());
-        }
-    }
+                       Map<String, Map<String, String>> relationSelections) {}
 
     public QueryCompiler(JsonMapper json) throws Exception {
         this.json = json;
@@ -145,7 +141,10 @@ public class QueryCompiler {
                 if (args.put(argument.getName(), value(argument.getValue(), variables)) != null) throw QueryException.invalid();
             }
             if (!(args.get("where") instanceof ObjectNode where)) throw QueryException.invalid();
-            Set<String> filters = new HashSet<>(dataset.fields().keySet());
+            Set<String> filters = new HashSet<>();
+            dataset.fields().forEach((key, field) -> {
+                if (!"JSON".equals(field.kind())) filters.add(key);
+            });
             filters.addAll(dataset.relations().keySet());
             dataset.requiredEqualityFilters().forEach(field -> {
                 if (!where.path(field).has("_eq")) {
@@ -206,8 +205,6 @@ public class QueryCompiler {
             if (!bounded && !dataset.rangeFields().isEmpty()) throw new QueryException("QUERY_UNSUPPORTED", 400, "where 必须为 rangeFields 中至少一个日期字段提供 _gte/_lt 半开区间，最长 366 天");
             ObjectNode normalized = json.createObjectNode().set("where", where);
             int limit = 1;
-            String definitions = "$where: " + dataset.boolType() + "!";
-            String arguments = "where: $where";
             if (dataset.root().equals(name)) {
                 limit = args.containsKey("limit") ? integer(args.get("limit"), 1, 1000) : 100;
                 int offset = args.containsKey("offset") ? integer(args.get("offset"), 0, 10000) : 0;
@@ -227,10 +224,6 @@ public class QueryCompiler {
                 for (var item : order) if (item.has("id")) hasId = true;
                 if (!hasId) order.addObject().put("id", "Asc");
                 normalized.put("limit", limit).put("offset", offset).set("orderBy", order);
-                definitions += ", $limit: Int!, $offset: Int!, $orderBy: [" + dataset.orderType() + "!]!";
-                arguments += ", limit: $limit, offset: $offset, orderBy: $orderBy";
-            } else {
-                arguments = "filter: {where: $where}";
             }
             Map<String, String> selected = new LinkedHashMap<>();
             Map<String, Map<String, String>> relationSelections = new LinkedHashMap<>();
@@ -250,7 +243,7 @@ public class QueryCompiler {
                         }
                         if (nestedFields.isEmpty() || nestedFields.size() > relation.outputFields().size()
                                 || !field.getArguments().isEmpty()) throw QueryException.invalid();
-                        relationSelections.put(key, Map.copyOf(nestedFields));
+                        relationSelections.put(key, Collections.unmodifiableMap(nestedFields));
                         continue;
                     }
                     Map<String, String> functions = new LinkedHashMap<>();
@@ -262,14 +255,15 @@ public class QueryCompiler {
                         String nestedKey = nf.getAlias() == null ? nf.getName() : nf.getAlias();
                         if (functions.put(nestedKey, nf.getName()) != null) throw QueryException.invalid();
                     }
-                    relationSelections.put(key, Map.copyOf(functions));
+                    relationSelections.put(key, Collections.unmodifiableMap(functions));
                 }
             }
             if (selected.size() > dataset.fields().size() + dataset.relations().size()) throw QueryException.invalid();
             String key = root.getAlias() == null ? name : root.getAlias();
-            String query = "query AioQuery(" + definitions + ") { " + key + ": " + name + "(" + arguments + ") "
-                    + AstPrinter.printAst(root.getSelectionSet()) + " }";
-            return new Plan(query, normalized, key, name, Map.copyOf(selected), limit, dataset.name(), Map.copyOf(relationSelections));
+            // 仅指纹化查询结构，不含 where 字面量或变量值。
+            String shape = key + ":" + name + AstPrinter.printAst(root.getSelectionSet());
+            return new Plan(shape, normalized, key, name, Collections.unmodifiableMap(selected), limit,
+                    dataset.name(), Map.copyOf(relationSelections));
         } catch (QueryException e) { throw e; }
         catch (RuntimeException e) { throw QueryException.invalid(); }
     }

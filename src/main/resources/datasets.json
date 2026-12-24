@@ -16,7 +16,7 @@
       "id": {
         "column": "id",
         "kind": "ID",
-        "sqlType": "VARCHAR",
+        "sqlType": "BIGINT",
         "nullable": false
       },
       "date": {
@@ -224,7 +224,7 @@
       "isDeleted": {
         "column": "is_deleted",
         "kind": "INT",
-        "sqlType": "INTEGER",
+        "sqlType": "SMALLINT",
         "nullable": false
       }
     },
@@ -543,7 +543,7 @@
     "role": "ai_movie_reader",
     "scope": "movie.read",
     "description": "按榜单标识统计已看作品。同一作品只计一次，覆盖全部观看历史。发布方和期次默认是豆瓣当前期",
-    "nativeSql": "connector/movie-ranking.sql",
+    "nativeSql": "sql/movie-ranking.sql",
     "rangeFields": [],
     "requiredEqualityFilters": ["rankingListKey"],
     "equalityFilterDefaults": {"publisherCode": "douban", "editionKey": "current"},
@@ -699,7 +699,7 @@
       "isDeleted": {
         "column": "is_deleted",
         "kind": "INT",
-        "sqlType": "INTEGER",
+        "sqlType": "SMALLINT",
         "nullable": true
       }
     },
@@ -948,6 +948,6 @@
       "month",
       "monthlyAmount"
     ],
-    "nativeSql": "connector/income-month.sql"
+    "nativeSql": "sql/income-month.sql"
   }
 ]

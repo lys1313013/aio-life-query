@@ -1,6 +1,5 @@
 package top.aiolife.query;
 
-import tools.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -10,16 +9,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
 public class QueryController {
     private final QueryService service;
-    private final QueryProperties properties;
-    public QueryController(QueryService service, QueryProperties properties) { this.service = service; this.properties = properties; }
+    public QueryController(QueryService service) { this.service = service; }
 
     @ModelAttribute
     public void noCache(HttpServletResponse response) { response.setHeader("Cache-Control", "no-store"); }
@@ -45,21 +41,6 @@ public class QueryController {
     @PostMapping("/api/v1/queries/execute")
     public Object execute(@RequestHeader(value = "Authorization", required = false) String auth, @RequestBody QueryCompiler.QueryRequest body) {
         return success(service.execute(bearer(auth), body));
-    }
-
-    @PostMapping("/internal/hasura/auth")
-    public Object webhook(@RequestHeader(value = "X-AIO-Webhook-Key", required = false) String key, @RequestBody JsonNode body) {
-        if (key == null || !MessageDigest.isEqual(key.getBytes(StandardCharsets.UTF_8), properties.webhookKey().getBytes(StandardCharsets.UTF_8))) throw QueryException.denied();
-        JsonNode headers = body.path("headers");
-        if (!headers.isObject()) throw QueryException.denied();
-        String authorization = null;
-        for (var item : headers.properties()) {
-            if (item.getKey().equalsIgnoreCase("authorization")) {
-                if (authorization != null || !item.getValue().isString()) throw QueryException.denied();
-                authorization = item.getValue().asString();
-            }
-        }
-        return service.webhook(bearer(authorization));
     }
 
     static Map<String, Object> success(Object data) {

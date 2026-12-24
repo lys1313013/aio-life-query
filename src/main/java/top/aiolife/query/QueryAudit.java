@@ -4,14 +4,18 @@ import tools.jackson.databind.json.JsonMapper;
 import org.springframework.stereotype.Component;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Set;
 
@@ -21,6 +25,11 @@ public class QueryAudit {
     private final QueryProperties properties;
     private final JsonMapper json;
     public QueryAudit(QueryProperties properties, JsonMapper json) { this.properties = properties; this.json = json; }
+
+    static String fingerprint(String text) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
+        catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
 
     public synchronized void write(String id, AccessClient.Access access, String event, String fingerprint, int rows) {
         write(id, access, event, fingerprint, rows, "time_record");
@@ -43,7 +52,7 @@ public class QueryAudit {
             if (fingerprint != null) record.put("fingerprint", fingerprint);
             record.put("rowCount", rows);
             var path = properties.auditDirectory().resolve(LocalDate.now(ZoneOffset.UTC) + ".jsonl");
-            byte[] bytes = (json.writeValueAsString(record) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] bytes = (json.writeValueAsString(record) + "\n").getBytes(StandardCharsets.UTF_8);
             try (var channel = FileChannel.open(path,
                     Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND, LinkOption.NOFOLLOW_LINKS),
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))) {

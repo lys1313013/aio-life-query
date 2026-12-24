@@ -14,7 +14,7 @@ import static org.mockito.Mockito.*;
 class AccessClientTest {
     private final BoundedHttp http = mock(BoundedHttp.class);
     private final QueryProperties properties = new QueryProperties(URI.create("http://auth/check-token"),
-            URI.create("http://hasura/graphql"), "s".repeat(32), "w".repeat(32), Path.of("unused"));
+            "s".repeat(32), Path.of("unused"));
     private final AccessClient client = new AccessClient(http, properties);
 
     @Test void forwardsOriginalCredentialAndOnlyFixedDatasetToAuthServer() throws Exception {

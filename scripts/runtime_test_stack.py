@@ -1,5 +1,4 @@
 """Isolated runtime assembly shared by release and business-query acceptance tests."""
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -15,9 +14,7 @@ from urllib.request import Request, urlopen
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('runtime_metadata', ROOT / 'scripts/build_metadata.py')
-metadata = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(metadata)
+DATASETS = json.loads((ROOT / 'src/main/resources/datasets.json').read_text())
 
 
 def docker(*args, sql=None):
@@ -72,8 +69,6 @@ class RuntimeStack:
         self.network_created = False
         self.postgres = self.prefix + '-postgres'
         self.redis = self.prefix + '-redis'
-        self.connector = self.prefix + '-connector'
-        self.engine = self.prefix + '-engine'
 
     def wait(self, check, description):
         for _ in range(120):
@@ -100,15 +95,15 @@ class RuntimeStack:
                 token = self.headers.get('Authorization', '')[7:]
                 user = stack.active_tokens.get(token)
                 name = body.get('dataset', 'time_record')
-                dataset = next((d for d in metadata.DATASETS if d['name'] == name), None)
-                if not user:
+                dataset = next((d for d in DATASETS if d['name'] == name), None)
+                if not user or self.headers.get('X-AIO-Query-Service-Key') != stack.key:
                     status, output = 401, {'code': 401, 'message': 'fixture credential rejected'}
                 else:
                     role, scope = (dataset['role'], dataset['scope']) if dataset else ('ai_query_catalog', 'query.catalog')
                     scopes = [scope]
                     if name == 'model_overview':
                         role = 'ai_query_model_overview'
-                        scopes = sorted({d['scope'] for d in metadata.DATASETS})
+                        scopes = sorted({d['scope'] for d in DATASETS})
                     status, output = 200, {'code': 0, 'data': {'userId': user, 'appId': 'aio-life-query',
                         'credentialId': 'a' * 32, 'credentialType': 'login', 'expiresAt': int(time.time()) + 3600,
                         'role': role, 'scopes': scopes}}
@@ -138,39 +133,15 @@ class RuntimeStack:
             self.wait(lambda: subprocess.run(['docker', 'exec', '-e', 'PGPASSWORD=fixture-root', self.postgres, 'psql', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'aio_life', '-Atc', 'SELECT 1'],
                                              capture_output=True).returncode == 0, 'PostgreSQL')
             docker('exec', '-i', self.postgres, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'aio_life', sql=self.fixture_sql)
-            config = self.base / 'metadata'
-            bundle, schema = metadata.build('http://postgresql-connector:8080', self.key)
-            auth = {'version':'v4','definition':{'mode':{'webhook':{
-                'url':{'value':'http://host.docker.internal:' + str(self.gateway_port) + '/internal/hasura/auth'},
-                'method':'POST','customHeadersConfig':{'body':{'headers':{'forward':['authorization']}},
-                'headers':{'additional':{'X-AIO-Webhook-Key':self.key}}}}}}}
-            metadata.write_bundle(config, [('open_dd.json', bundle), ('auth_config.json', auth),
-                                          ('configuration.json', metadata.connector_config()), ('ndc-schema.json', schema)])
-            self.config = config
-            connector_image = os.environ.get('AIO_QUERY_CONNECTOR_IMAGE', 'aio-life-query-postgresql-connector:local')
-            docker('run', '-d', '--name', self.connector, '--network', self.prefix, '--network-alias', 'postgresql-connector',
-                   '--group-add', str(os.getgid()), '-p', '127.0.0.1::8080', '-v', str(config) + ':/etc/connector:ro',
-                   '-e', 'HASURA_SERVICE_TOKEN_SECRET=' + self.key,
-                   '-e', 'CONNECTION_URI=postgresql://fixture_read:fixture-read@postgres:5432/aio_life', connector_image)
-            self.containers.append(self.connector)
-            self.connector_url = 'http://127.0.0.1:' + docker('port', self.connector, '8080').rsplit(':', 1)[1]
-            self.wait(lambda: request(self.connector_url + '/schema', token=self.key)[0] == 200, 'PostgreSQL connector')
-            engine_image = os.environ.get('AIO_QUERY_ENGINE_IMAGE', 'aio-life-query-hasura:local')
-            docker('run', '-d', '--name', self.engine, '--network', self.prefix, '--network-alias', 'hasura',
-                   '--add-host=host.docker.internal:host-gateway', '--group-add', str(os.getgid()),
-                   '-p', '127.0.0.1::3000', '-v', str(config) + ':/metadata:ro', engine_image,
-                   '--metadata-path', '/metadata/open_dd.json', '--authn-config-path', '/metadata/auth_config.json',
-                   '--ndc-response-size-limit', '1000000', '--request-body-limit', '65536')
-            self.containers.append(self.engine)
-            self.engine_url = 'http://127.0.0.1:' + docker('port', self.engine, '3000').rsplit(':', 1)[1]
-            self.wait(lambda: request(self.engine_url + '/health')[0] == 200, 'Hasura release engine')
+            db_port = docker('port', self.postgres, '5432').rsplit(':', 1)[1]
             redis_port = docker('port', self.redis, '6379').rsplit(':', 1)[1]
             candidates = sorted((ROOT / 'target').glob('aio-life-query-*.jar'))
             assert len(candidates) == 1, 'Build one tested gateway JAR first'
-            environment = dict(os.environ, AIO_QUERY_PORT=str(self.gateway_port), AIO_QUERY_MANAGEMENT_PORT='0',
+            environment = dict(os.environ, SERVER_ADDRESS='127.0.0.1', AIO_QUERY_PORT=str(self.gateway_port), AIO_QUERY_MANAGEMENT_PORT='0',
                 AIO_QUERY_ACCESS_URL='http://127.0.0.1:' + str(self.auth.server_port) + '/check-token',
-                AIO_QUERY_HASURA_URL=self.engine_url + '/graphql', AIO_QUERY_SERVICE_KEY=self.key,
-                AIO_QUERY_WEBHOOK_KEY=self.key, AIO_QUERY_REDIS_HOST='127.0.0.1', AIO_QUERY_REDIS_PORT=redis_port,
+                AIO_QUERY_DATABASE_URL=f'postgresql://fixture_read:fixture-read@127.0.0.1:{db_port}/aio_life',
+                AIO_QUERY_SERVICE_KEY=self.key,
+                AIO_QUERY_REDIS_HOST='127.0.0.1', AIO_QUERY_REDIS_PORT=redis_port,
                 AIO_QUERY_REDIS_PASSWORD='', AIO_QUERY_AUDIT_DIRECTORY=str(self.base / 'audit'))
             self.gateway_log = (self.base / 'gateway.log').open('wb')
             self.process = subprocess.Popen([self.java, '-jar', str(candidates[0])], cwd=ROOT, env=environment,
@@ -203,8 +174,9 @@ class RuntimeStack:
         for name in reversed(self.containers):
             logs = subprocess.run(['docker', 'logs', name], capture_output=True, text=True)
             (self.base / (name + '.log')).write_text(logs.stdout + logs.stderr)
-            subprocess.run(['docker', 'rm', '-f', name], capture_output=True)
+            subprocess.run(['docker', 'rm', '-fv', name], capture_output=True)
         if self.network_created:
             subprocess.run(['docker', 'network', 'rm', self.prefix], capture_output=True)
         if self.auth is not None:
             self.auth.shutdown()
+            self.auth.server_close()

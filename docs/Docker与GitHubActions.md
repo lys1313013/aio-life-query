@@ -2,63 +2,49 @@
 
 ## 发布对象
 
-`.github/workflows/docker-publish.yml` 在全部检查成功后，将三个独立运行镜像发布到同一 ACR 仓库 `<registry>/<namespace>/aio-life-query`。部署主机只拉取镜像，不编译、导入本机镜像或修改容器内容。
+[发布工作流](../.github/workflows/docker-publish.yml) 只发布 `<registry>/<namespace>/aio-life-query` 一个 linux/amd64 镜像，包含 Java 网关、MyBatis 查询执行层、发布清单与固定派生 SQL。部署主机无需生成额外配置文件或编译源码。
 
-| 组件 | `main` 浮动标签 | 每次发布的固定标签 |
-| --- | --- | --- |
-| Java Query 网关 | `latest` | `sha-<完整 commit SHA>` |
-| 官方 Hasura v3 包装镜像 | `hasura-latest` | `hasura-sha-<完整 commit SHA>` |
-| 官方 PostgreSQL Connector 包装镜像 | `connector-latest` | `connector-sha-<完整 commit SHA>` |
-
-Hasura 和 Connector 的上游版本、固定多架构 digest、许可证见 [上游说明](../connector/UPSTREAM.md)。Hasura 保持官方二进制和入口，Connector 只增加缺少认证配置时拒绝启动的检查器。两者以 UID 10001 运行；生成的配置目录需允许 `AIO_QUERY_CONFIG_GID` 读取。业务配置和密钥不进入镜像。
-
-生产整套更新优先填写同一 commit 的三个固定标签或 CI 摘要中的 digest。浮动标签仅在三种镜像均推送成功后更新，标签更新并非跨镜像事务。版本标签 `v*` 另外发布网关 SemVer 标签，不移动三个 `latest` 标签。
+每次发布都有 `sha-<完整 commit SHA>` 标签和 CI 摘要中的不可变 digest。`main` 还更新 `latest`，`v*` 版本标签另外生成 SemVer 标签。生产建议固定到 digest。
 
 ## CI 检查
 
-PR、`main` 推送、`v*` 标签和手动运行都会检查；仅 `main` 或 `v*` 在非 PR 事件发布。
+PR、`main` 推送、`v*` 标签和手动运行均执行检查。仅非 PR 的 `main` 或 `v*` 运行发布步骤。
 
-1. Java 21 `mvn verify`，使用隔离 Redis；要求存在测试报告且没有失败、错误或跳过项。运行 Python 元数据和文件权限测试，保存通过测试的 JAR。
-2. 在 runner 上用 Java 21 将已测试 JAR 解包为依赖、Spring Boot Loader、快照依赖和应用四层，归一化文件时间戳。BuildKit 独立复制应用层，业务代码更新时可复用已有依赖层。构建镜像后，检查启动、审计权限、认证拒绝、Java PID 1 和非 root 用户。
-3. 在原生 amd64 runner 上，从固定官方上游构建两个包装镜像，运行 `scripts/test_runtime_images.py`，验证已发布数据集的完整 SQL 链、隔离、关系、金额、聚合、只读权限、数据库时限及缺少密钥拒绝启动。
-4. 全部成功后，Buildx 发布三个 linux/amd64 镜像；CI 摘要记录不可变 digest。CI 不通过 SSH 更新服务器，不替代真实用户授权和生产环境验收。
+1. Java 21 使用隔离 Redis 执行 `mvn verify`。要求有测试报告，无失败、错误和跳过。Python 检查模型、关系和列授权。
+2. 从测试通过的 JAR 提取依赖、Spring Boot Loader、快照依赖和应用四层。构建运行镜像，在隔离 PostgreSQL 18 和 Redis 下验证健康检查、认证失败、审计权限、Java PID 1 和非 root 身份。
+3. 使用相同 JAR、虚构用户、本地鉴权桩和隔离 PostgreSQL、Redis 验证全部数据集的真实 SQL、跨用户隔离、软删除、关联、金额、聚合、响应限制、只读权限和数据库时限。
+4. 全部通过后 Buildx 发布镜像。工作流不会更新生产环境。真实业务后端鉴权和目标保存刷新按[本地验证入口](验证记录.md)另行验收。
 
-测试 JAR 保留 1 天，测试报告及隔离运行日志保留 7 天。测试 PostgreSQL 和 Redis 为虚构数据夹具；生产 Compose 不创建 Redis。
+测试 JAR 保留 1 天，测试报告和隔离运行日志保留 7 天。
 
 ## ACR 配置
 
-独立 Query 仓库需要四项 Actions Secrets：`ALIYUN_ACR_REGISTRY`、`ALIYUN_ACR_NAMESPACE`、`ALIYUN_ACR_USERNAME`、`ALIYUN_ACR_PASSWORD`。缺少任何一项时发布失败。复用现有 `aio-life-query` 仓库的不同组件标签，无需部署主机拥有推送凭据。
-
-为兼容现有 ACR，发布使用 `provenance: false` 与 `sbom: false`。私有仓库拉取前，部署主机须登录具备读取权限的账号。
+独立 Query 仓库使用 `ALIYUN_ACR_REGISTRY`、`ALIYUN_ACR_NAMESPACE`、`ALIYUN_ACR_USERNAME`、`ALIYUN_ACR_PASSWORD` 四项 Actions Secrets。缺少任一项时发布失败。为匹配现有 ACR，Buildx 使用 `provenance: false` 和 `sbom: false`。部署主机只需要拉取权限。
 
 ## 部署
 
-推荐使用主仓库 `docker-compose-query.yml`，仅启动 `aio-life-query`、`hasura`、`postgresql-connector`，复用后端、PostgreSQL 和 Redis。独立使用本仓库时也可选 `deploy/compose.yml`，两份编排不能同时运行同名项目。
+推荐与主仓库一起使用 `docker-compose-query.yml`，也可单独使用本仓库的 [deploy/compose.yml](../deploy/compose.yml)。两份编排共用项目名和审计卷，只选一份。均只启动一个 `aio-life-query`，复用已有后端、PostgreSQL 和 Redis。
 
-注入服务密钥、`AIO_QUERY_DATABASE_URL=postgresql://...`、已有 Redis 和配置组 ID。URI 中用户名/密码的特殊字符需 URL 编码。数据库使用专门的列级 SELECT 账号，设置只读和 5 秒时限，见 [readonly-account.sql.example](../deploy/readonly-account.sql.example)。不再使用 `AIO_QUERY_JDBC_URL`。
+按 [README](../README.md#运行环境变量) 注入后端鉴权 URL、共享服务密钥、Redis 和 `AIO_QUERY_DATABASE_URL`。连接使用[专用列级只读账号](../deploy/readonly-account.sql.example)。请从 Query 容器核实网络、DNS 和证书路径。不要使用业务后端的写账号。数据库账号默认只读，`statement_timeout` 建议设为 5 秒。
 
-独立仓库启动示例：
+在独立 Query 仓库运行以下命令。
 
 ```bash
-export AIO_QUERY_CONFIG_GID="$(id -g)"
-python3 scripts/build_metadata.py
+docker compose -f deploy/compose.yml config --quiet
 docker compose -f deploy/compose.yml pull
 docker compose -f deploy/compose.yml up -d --no-build
+docker compose -f deploy/compose.yml ps
+docker compose -f deploy/compose.yml exec -T aio-life-query wget -qO- http://127.0.0.1:45681/actuator/health
 ```
 
-元数据生成器不会自动读取 `.env`，独立运行前需安全注入 Webhook 和 Connector 密钥。目录 `0750`、文件 `0640`，包含密钥，不能提交。字段、关系或内部密钥变化需重新生成配置并更新匹配的服务。仅网关端口绑定宿主回环地址；Hasura、Connector、管理端点及授权 Webhook 不作为公网入口。
+健康检查覆盖只读数据库连接和 Redis。再用有效凭据验证目录、一次明细和一次汇总，确认后端鉴权与业务列权限。只对外反代 `/api/v1/`、`/graphql` 和 `/mcp`。管理端点保留在容器回环地址。监控审计卷空间与保留期。
 
-在主仓库部署时，`python3 scripts/update-query-stack.py` 会检查源码与三个镜像的 commit 一致、备份并生成元数据、重建三个服务并等待健康检查。只更新网关使用 `./scripts/update-query.sh`，不执行 `down`，不更新另外两个组件。Web 直接使用其 CI 发布镜像内的 Nginx 配置，不通过 `docker cp` 或代码绑定覆盖。
+## 从多容器版本升级
 
-## 本地验证
+本次调整不改变业务表、数据集版本、用户凭据或客户端请求。旧模型和派生 SQL 所需的列级 SELECT 授权可沿用。
 
-```bash
-# 先使用隔离 Redis 完成 mvn verify，生成已测试 JAR。
-AIO_QUERY_TEST_REDIS_PORT=<port> mvn -B -ntp verify -DfailIfNoTests=true
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py'
-bash scripts/build_engine.sh
-bash scripts/build_connector.sh
-python3 scripts/test_runtime_images.py
-```
-
-`deploy/engine.Dockerfile` 只继承固定的官方发行镜像并添加来源文件，不进行源码编译。Connector 构建上下文仅包含启动检查器与许可证，不包含 `.cache`、数据库配置或密钥。网关源码构建只编译生产代码，使用 BuildKit 缓存 Maven 依赖。源码构建与 CI 共用分层脚本；CI 的 Docker 上下文只包含解包后的四层与运行时 Dockerfile，见 `scripts/prepare_image_context.sh`、`Dockerfile.runtime`。
+1. 在切换前保留原 Compose、运行镜像 ID、环境配置和受保护的生成文件用于回滚。确认新的直连镜像已发布，`AIO_QUERY_DATABASE_URL` 从 Query 容器可达，并核对数据库对来源网络的限制。
+2. 在旧编排目录执行 `docker compose -f deploy/compose.yml down`，使用主仓库时将文件换成 `docker-compose-query.yml`。不要加 `-v`，保留 `audit` 卷。本地开发使用原启动终端的 `Ctrl+C` 停止。
+3. 更新到单容器编排，保留服务密钥、只读 URI、Redis、审计和代理配置。删除旧的引擎与连接器镜像、地址、回调密钥、元数据目录和组 ID 配置项。不要把旧文件中的密钥写入镜像或提交到 Git。
+4. 按上方步骤启动并验收。若已先更新 Compose，可在确认该项目只含原 Query 组件后执行 `docker compose -f deploy/compose.yml up -d --no-build --remove-orphans` 清理同项目废弃容器。
+5. 首次跨架构切换失败时恢复原编排、环境和镜像。确认切换完成且不再需要回滚后，按环境的保留策略清理旧密钥和生成文件。此后同架构版本可使用主仓库的 `scripts/update-query.sh`，它按已验证的镜像 ID 更新，失败时恢复之前的镜像和运行状态。
