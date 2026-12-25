@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地开发：从源码启动直连 PostgreSQL 的独立 Query 服务。
+# 本地开发：只启动 GitHub Actions 发布的 Query 镜像。
 set -euo pipefail
 
 cd -P "$(dirname "${BASH_SOURCE[0]}")"
@@ -64,6 +64,6 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-COMPOSE_MENU=false "${compose[@]}" up --build --pull never --remove-orphans --abort-on-container-exit &
+COMPOSE_MENU=false "${compose[@]}" up --no-build --pull always --remove-orphans --abort-on-container-exit &
 compose_pid=$!
 wait "${compose_pid}"

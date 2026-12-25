@@ -1,9 +1,6 @@
-# 由 ./start.sh 与 deploy/compose.yml 一起加载，路径相对于 Query 仓库。
+# 本机复用同一发布镜像，通过宿主机访问开发环境。
 services:
   aio-life-query:
-    image: ${COMPOSE_PROJECT_NAME}-gateway
-    build:
-      context: .
     extra_hosts:
       - host.docker.internal:host-gateway
     restart: "no"

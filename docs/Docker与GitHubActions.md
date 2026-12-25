@@ -4,7 +4,7 @@
 
 [发布工作流](../.github/workflows/docker-publish.yml) 只发布 `<registry>/<namespace>/aio-life-query` 一个 linux/amd64 镜像，包含 Java 网关、MyBatis 查询执行层、发布清单与固定派生 SQL。部署主机无需生成额外配置文件或编译源码。
 
-每次发布都有 `sha-<完整 commit SHA>` 标签和 CI 摘要中的不可变 digest。`main` 还更新 `latest`，`v*` 版本标签另外生成 SemVer 标签。生产建议固定到 digest。
+每次发布都有 `sha-<完整 commit SHA>` 标签和 CI 摘要中的不可变 digest。`main` 还更新 `latest`，`v*` 版本标签另外生成 SemVer 标签。Compose 固定使用该 ACR 仓库，默认拉取 `latest`。要固定版本或回退，设置 `AIO_QUERY_IMAGE_TAG=sha-<完整提交号>` 后重新启动。旧的 `AIO_QUERY_GATEWAY_IMAGE` 已停用。
 
 ## CI 检查
 
@@ -23,16 +23,15 @@ PR、`main` 推送、`v*` 标签和手动运行均执行检查。仅非 PR 的 `
 
 ## 部署
 
-推荐与主仓库一起使用 `docker-compose-query.yml`，也可单独使用本仓库的 [deploy/compose.yml](../deploy/compose.yml)。两份编排共用项目名和审计卷，只选一份。均只启动一个 `aio-life-query`，复用已有后端、PostgreSQL 和 Redis。
+推荐使用[主仓库统一编排](https://github.com/lys1313013/aio-life/blob/main/README.md#镜像编排)，也可单独使用本仓库的 [deploy/compose.yml](../deploy/compose.yml)。两套编排使用不同项目名，同一环境只选一套。统一编排由网关提供 `aio-life-query:45680`，蓝绿容器复用原审计卷，分别写入 `blue/`、`green/`，归档时也要保留根目录的历史文件。
 
 按 [README](../README.md#运行环境变量) 注入后端鉴权 URL、共享服务密钥、Redis 和 `AIO_QUERY_DATABASE_URL`。连接使用[专用列级只读账号](../deploy/readonly-account.sql.example)。请从 Query 容器核实网络、DNS 和证书路径。不要使用业务后端的写账号。数据库账号默认只读，`statement_timeout` 建议设为 5 秒。
 
-在独立 Query 仓库运行以下命令。
+主仓库部署先按迁移说明交接端口并执行 `./run.sh init`。后续在统一编排目录执行 `./run.sh update query`，仅在镜像变化时发布。仅改配置时执行 `./run.sh restart query`，复用在线镜像。使用 `./run.sh logs query` 查看在线实例日志，手动回退用 `./run.sh rollback query`。独立部署时执行以下命令。
 
 ```bash
-docker compose -f deploy/compose.yml config --quiet
-docker compose -f deploy/compose.yml pull
-docker compose -f deploy/compose.yml up -d --no-build
+docker compose -f deploy/compose.yml pull --policy always
+docker compose -f deploy/compose.yml up -d --no-build --pull never --wait --wait-timeout 90
 docker compose -f deploy/compose.yml ps
 docker compose -f deploy/compose.yml exec -T aio-life-query wget -qO- http://127.0.0.1:45681/actuator/health
 ```
@@ -44,7 +43,7 @@ docker compose -f deploy/compose.yml exec -T aio-life-query wget -qO- http://127
 本次调整不改变业务表、数据集版本、用户凭据或客户端请求。旧模型和派生 SQL 所需的列级 SELECT 授权可沿用。
 
 1. 在切换前保留原 Compose、运行镜像 ID、环境配置和受保护的生成文件用于回滚。确认新的直连镜像已发布，`AIO_QUERY_DATABASE_URL` 从 Query 容器可达，并核对数据库对来源网络的限制。
-2. 在旧编排目录执行 `docker compose -f deploy/compose.yml down`，使用主仓库时将文件换成 `docker-compose-query.yml`。不要加 `-v`，保留 `audit` 卷。本地开发使用原启动终端的 `Ctrl+C` 停止。
+2. 保留 `audit` 卷和数据库已授权的出口网络。使用主仓库编排时不要执行 `down`，避免重建 `aio-life-query_database-outbound`。本地开发使用原启动终端的 `Ctrl+C` 停止。
 3. 更新到单容器编排，保留服务密钥、只读 URI、Redis、审计和代理配置。删除旧的引擎与连接器镜像、地址、回调密钥、元数据目录和组 ID 配置项。不要把旧文件中的密钥写入镜像或提交到 Git。
 4. 按上方步骤启动并验收。若已先更新 Compose，可在确认该项目只含原 Query 组件后执行 `docker compose -f deploy/compose.yml up -d --no-build --remove-orphans` 清理同项目废弃容器。
-5. 首次跨架构切换失败时恢复原编排、环境和镜像。确认切换完成且不再需要回滚后，按环境的保留策略清理旧密钥和生成文件。此后同架构版本可使用主仓库的 `scripts/update-query.sh`，它按已验证的镜像 ID 更新，失败时恢复之前的镜像和运行状态。
+5. 首次跨架构切换失败时恢复原编排、环境和镜像。确认切换完成且不再需要回滚后，按环境的保留策略清理旧密钥和生成文件。后续使用主仓库的 `./run.sh update query` 或 `./run.sh restart query` 时，候选实例未就绪则保留原实例，切换验证失败则尝试切回原实例并返回非零状态。其他服务和数据库保持不变。单独执行 Compose 命令时需自行回退。

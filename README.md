@@ -12,7 +12,7 @@ AIO Life 的独立只读查询服务。Java 21、Spring Boot 4.2.0、GraphQL Jav
 
 ## 环境与启动
 
-本仓库开发需要 JDK 21 和 Maven。容器部署需要 Docker Compose。隔离验收脚本另用 Python 3。启动前准备已启用 Query 鉴权的业务后端、Redis 和只读数据库账号。Query 不创建或迁移业务表。
+容器启动只需 Shell、Docker Compose 和 ACR 拉取权限，无需 Git 或 Python。源码开发需要 JDK 21 和 Maven，隔离验收脚本另用 Python 3。启动前准备已启用 Query 鉴权的业务后端、Redis 和只读数据库账号。Query 不创建或迁移业务表。
 
 ### 运行环境变量
 
@@ -26,7 +26,7 @@ AIO Life 的独立只读查询服务。Java 21、Spring Boot 4.2.0、GraphQL Jav
 | `AIO_QUERY_REDIS_HOST` / `AIO_QUERY_REDIS_PORT` / `AIO_QUERY_REDIS_PASSWORD` | `127.0.0.1` / `6379` / 空，独立 Compose 要求显式设置主机 |
 | `AIO_QUERY_AUDIT_DIRECTORY` | 本机 `./artifacts/audit`，镜像 `/app/audit`，运行用户必须可写 |
 | `AIO_QUERY_MCP_ALLOWED_ORIGINS` | 空，浏览器 MCP 接入时填写逗号分隔的精确可信 Origin |
-| `AIO_QUERY_GATEWAY_IMAGE` | Compose 默认使用 ACR 的 `aio-life-query:latest`，生产建议固定到 digest |
+| `AIO_QUERY_IMAGE_TAG` | 默认 `latest`，指定版本使用 GitHub Actions 发布的 `sha-<完整提交号>` |
 
 具体配置见 [application.yml](src/main/resources/application.yml) 和 [deploy/compose.yml](deploy/compose.yml)。配置文件、数据库凭据和 Token 不得提交。
 
@@ -46,7 +46,7 @@ AIO_QUERY_DATABASE_URL='postgresql://aio_query_read:replace-me@host.docker.inter
 
 在本仓库的 `.env.local` 保存 `AIO_QUERY_DATABASE_URL`，建议权限 `600`。已导出的环境变量优先。主仓库 `./start.sh` 自动向网关和业务后端注入同一服务密钥。已有后端时，在本仓库运行 `./start.sh` 前需提供与后端一致的 `AIO_QUERY_SERVICE_KEY` 或 `AIO_LIFE_QUERY_ACCESS_SERVICE_KEY`。
 
-脚本使用 [本地 Compose 覆盖配置](deploy/compose.local.yml) 构建单个 Query 容器。默认通过 `host.docker.internal` 访问宿主机后端的 `SERVER_PORT`（默认 `45678`）。Redis 复用后端环境变量，回环地址自动转换为宿主机地址。按 `Ctrl+C` 停止并清理本次启动的容器，保留审计卷。
+脚本通过[本地 Compose 覆盖配置](deploy/compose.local.yml)启动一个容器，每次拉取 GitHub Actions 发布到 ACR 的 `linux/amd64` 镜像，不构建本地源码。默认通过 `host.docker.internal` 访问宿主机后端的 `SERVER_PORT`（默认 `45678`）。Redis 复用后端环境变量，回环地址自动转换为宿主机地址。按 `Ctrl+C` 停止并清理本次启动的容器，保留审计卷。
 
 ### 本机运行网关
 
@@ -56,12 +56,11 @@ AIO_QUERY_DATABASE_URL='postgresql://aio_query_read:replace-me@host.docker.inter
 
 ### 独立部署
 
-按[部署与升级说明](docs/Docker与GitHubActions.md#部署)注入变量，执行以下命令。主仓库的 `docker-compose-query.yml` 与本仓库的 `deploy/compose.yml` 二选一。
+按[部署与升级说明](docs/Docker与GitHubActions.md#部署)注入变量，执行以下命令。主仓库的 `docker-compose.yml` 统一管理网关、Web、后端和 Query，支持后端与 Query 分别蓝绿发布。以下命令仅用于本仓库独立部署，同一环境只使用一套编排。
 
 ```bash
-docker compose -f deploy/compose.yml config --quiet
-docker compose -f deploy/compose.yml pull
-docker compose -f deploy/compose.yml up -d --no-build
+docker compose -f deploy/compose.yml pull --policy always
+docker compose -f deploy/compose.yml up -d --no-build --pull never --wait --wait-timeout 90
 ```
 
 HTTPS 代理仅发布 `/api/v1/`、`/graphql` 和 `/mcp`。Compose 只将 `45680` 绑定到宿主回环地址。后端鉴权接口仅允许可信服务访问，跨主机内部通信使用 TLS。
