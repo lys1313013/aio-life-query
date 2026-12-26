@@ -61,11 +61,47 @@ exit 17
             '56379', 'fixture # $(touch evaluated)', self.env['AIO_LIFE_QUERY_ACCESS_SERVICE_KEY']])
 
     def test_exported_settings_win(self):
+        with (self.root / '.env.local').open('a') as config:
+            config.write('AIO_QUERY_DATABASE_SSH=true\n')
         self.launch(17, AIO_QUERY_DATABASE_URL='postgresql://user:pass@db/test',
                     AIO_QUERY_REDIS_PASSWORD='', AIO_QUERY_SERVICE_KEY='x' * 32)
         args = (self.root / 'launched').read_text().splitlines()
         self.assertEqual(args[2], 'postgresql://user:pass@db/test')
         self.assertEqual(args[-2:], ['', 'x' * 32])
+
+    def test_ssh_fails_closed(self):
+        self.tool('ssh', 'touch tried-ssh; exit 1')
+        self.env.update(AIO_QUERY_DATABASE_SSH='true', AIO_LIFE_SERVER_USER='fixture',
+                        AIO_LIFE_SERVER_IP='db', AIO_QUERY_DATABASE_URL='postgresql://user:pass@db:5432/test')
+        self.launch(1, AIO_LIFE_SERVER_IP='wrong-host')
+        self.assertFalse((self.root / 'tried-ssh').exists())
+        self.launch(1)
+        self.assertTrue((self.root / 'tried-ssh').exists())
+        self.assertFalse((self.root / 'launched').exists())
+
+    def test_private_ssh_socket_cleanup(self):
+        self.tool('ssh', '''exec python3 - "$@" <<'PY'
+import os, socket, sys, time
+from pathlib import Path
+assert 'StrictHostKeyChecking=yes' in sys.argv and 'ExitOnForwardFailure=yes' in sys.argv
+forward = sys.argv[sys.argv.index('-L') + 1]
+path, target = forward.split(':', 1)
+assert target == '127.0.0.1:5432' and Path(path).parent.stat().st_mode & 0o077 == 0
+assert os.environ['AIO_LIFE_SERVER_PASSWORD'] not in Path(os.environ['SSH_ASKPASS']).read_text()
+sock = socket.socket(socket.AF_UNIX)
+sock.bind(path)
+time.sleep(15)
+PY''')
+        uri = 'postgresql://user:pass@db:5432/test?sslmode=verify-full'
+        (self.root / '.env.local').write_text(f'AIO_QUERY_DATABASE_URL={uri}\nAIO_QUERY_DATABASE_SSH=true\n')
+        self.launch(17, AIO_LIFE_SERVER_USER='fixture', AIO_LIFE_SERVER_IP='db',
+                    AIO_LIFE_SERVER_PASSWORD='fixture-password')
+        args = (self.root / 'launched').read_text().splitlines()
+        self.assertIn('-Plocal-start,local-ssh', (self.root / 'build').read_text())
+        self.assertTrue(args[0].startswith('-Daio.query.localSocket='))
+        self.assertEqual(args[1], '-Dorg.newsclub.net.unix.socket.hostname=db')
+        self.assertEqual(args[4], uri)
+        self.assertFalse(Path(args[0].split('=', 1)[1]).parent.exists())
 
     def test_build_failure_never_runs_old_jar(self):
         jar = self.root / '.cache/local-build/aio-life-query.jar'

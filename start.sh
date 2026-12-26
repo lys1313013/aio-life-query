@@ -4,6 +4,10 @@ set -euo pipefail
 cd -P "$(dirname "${BASH_SOURCE[0]}")"
 
 # 仅接收 Query 配置，不执行 .env.local 中的命令或变量替换。已导出值优先。
+# 单独导出数据库地址时，不继承 .env.local 里为另一台主机配置的 SSH。
+if [[ -n "${AIO_QUERY_DATABASE_URL+x}" ]]; then
+  AIO_QUERY_DATABASE_SSH="${AIO_QUERY_DATABASE_SSH:-false}"
+fi
 if [[ -f .env.local ]]; then
   assignment='^[[:space:]]*(export[[:space:]]+)?(AIO_QUERY_[A-Z_]+)[[:space:]]*=[[:space:]]*(.*)$'
   quoted="^('.*'|\".*\")[[:space:]]*(#.*)?$"
@@ -12,7 +16,7 @@ if [[ -f .env.local ]]; then
     name="${BASH_REMATCH[2]}"
     value="${BASH_REMATCH[3]}"
     case "$name" in
-      AIO_QUERY_DATABASE_URL|AIO_QUERY_MCP_ALLOWED_ORIGINS|AIO_QUERY_ACCESS_URL|\
+      AIO_QUERY_DATABASE_URL|AIO_QUERY_DATABASE_SSH|AIO_QUERY_MCP_ALLOWED_ORIGINS|AIO_QUERY_ACCESS_URL|\
       AIO_QUERY_REDIS_HOST|AIO_QUERY_REDIS_PORT|AIO_QUERY_REDIS_PASSWORD|\
       AIO_QUERY_PORT|AIO_QUERY_MANAGEMENT_PORT|AIO_QUERY_MANAGEMENT_ADDRESS|AIO_QUERY_AUDIT_DIRECTORY) ;;
       *) continue ;;
@@ -63,17 +67,37 @@ for tool in mvn curl; do
   command -v "$tool" >/dev/null || { printf 'Query 本地启动需要 %s。\n' "$tool" >&2; exit 1; }
 done
 
+profiles=local-start
+if [[ "${AIO_QUERY_DATABASE_SSH:-false}" != false ]]; then
+  if [[ "$AIO_QUERY_DATABASE_SSH" != true || -z "${AIO_LIFE_SERVER_IP:-}" || -z "${AIO_LIFE_SERVER_USER:-}" ||
+        "${AIO_QUERY_DATABASE_URL#*@}" != "$AIO_LIFE_SERVER_IP:5432/"* ]]; then
+    printf 'SSH 仅支持与 AIO_LIFE_SERVER_IP 一致的数据库地址及 5432 端口，请检查配置。\n' >&2
+    exit 1
+  fi
+  profiles=local-start,local-ssh
+fi
+
 mkdir -p .cache
 if ! mkdir .cache/local-running; then
   printf '本地 Query 已启动，或 .cache/local-running 仍被占用。\n' >&2
   exit 1
 fi
 child=""
+tunnel=""
+socket_dir=""
 cleanup() {
   trap '' HUP INT TERM
   if [[ -n "$child" ]]; then
     kill -TERM "$child" 2>/dev/null || true
     wait "$child" 2>/dev/null || true
+  fi
+  if [[ -n "$tunnel" ]]; then
+    kill -TERM "$tunnel" 2>/dev/null || true
+    wait "$tunnel" 2>/dev/null || true
+  fi
+  if [[ -n "$socket_dir" ]]; then
+    rm -f "$socket_dir/askpass" "$socket_dir/pg"
+    rmdir "$socket_dir"
   fi
   rmdir .cache/local-running
 }
@@ -83,14 +107,39 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 printf '正在从当前源码编译 Query（%s）...\n' "$PWD"
-mvn -B -ntp -Plocal-start -Dmaven.test.skip=true clean package &
+mvn -B -ntp -P"$profiles" -Dmaven.test.skip=true clean package &
 child=$!
 wait "$child"
 child=""
 
+set --
+if [[ "${AIO_QUERY_DATABASE_SSH:-false}" == true ]]; then
+  socket_dir=$(mktemp -d /tmp/aio-query.XXXXXXXX)
+  # 主机密钥须已核实。密码只由 SSH 从已有环境读取，不写入参数或文件。
+  printf '%s\n' '#!/bin/sh' 'printf "%s\\n" "${AIO_LIFE_SERVER_PASSWORD:-}"' > "$socket_dir/askpass"
+  chmod 700 "$socket_dir/askpass"
+  SSH_ASKPASS="$socket_dir/askpass" SSH_ASKPASS_REQUIRE=force ssh -F /dev/null -nNT \
+    -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=6 \
+    -o NumberOfPasswordPrompts=1 -o KbdInteractiveAuthentication=no -o ServerAliveInterval=20 \
+    -L "$socket_dir/pg:127.0.0.1:5432" -l "$AIO_LIFE_SERVER_USER" -- "$AIO_LIFE_SERVER_IP" \
+    2>/dev/null &
+  tunnel=$!
+  for attempt in {1..100}; do
+    [[ ! -S "$socket_dir/pg" ]] || break
+    kill -0 "$tunnel" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [[ ! -S "$socket_dir/pg" ]]; then
+    printf '数据库 SSH 连接失败，请检查已知主机密钥、认证及转发权限。\n' >&2
+    exit 1
+  fi
+  # 保留 URI 的主机名供 JDBC 校验证书。连接仅通过指定套接字。
+  set -- "-Daio.query.localSocket=$socket_dir/pg" "-Dorg.newsclub.net.unix.socket.hostname=$AIO_LIFE_SERVER_IP"
+fi
+
 jar="$PWD/.cache/local-build/aio-life-query.jar"
 printf '正在本机运行 Query（%s）...\n' "$jar"
-"$JAVA_HOME/bin/java" -jar "$jar" &
+"$JAVA_HOME/bin/java" "$@" -jar "$jar" &
 child=$!
 health="http://${AIO_QUERY_MANAGEMENT_ADDRESS:-127.0.0.1}:${AIO_QUERY_MANAGEMENT_PORT:-45681}/actuator/health"
 for attempt in {1..45}; do

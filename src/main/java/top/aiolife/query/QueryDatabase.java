@@ -73,6 +73,12 @@ class QueryDatabase {
                     }
                 }
             }
+            // 本地 SSH 使用私有 Unix 套接字，不在开发机开放数据库转发端口。
+            String socket = System.getProperty("aio.query.localSocket");
+            if (socket != null) {
+                source.setSocketFactory("org.newsclub.net.unix.AFUNIXSocketFactory$FactoryArg");
+                source.setSocketFactoryArg(socket);
+            }
             source.setApplicationName("aio-life-query");
             source.setReadOnly(true);
             source.setConnectTimeout(2);

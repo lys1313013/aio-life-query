@@ -52,6 +52,10 @@ AIO_QUERY_DATABASE_URL='postgresql://aio_query_read:replace-me@127.0.0.1:5432/ai
 
 鉴权默认访问本机后端的 `SERVER_PORT`（默认 `45678`），可用 `AIO_QUERY_ACCESS_URL` 覆盖。Redis 默认复用后端的 `AIO_LIFE_REDIS_HOST/PORT/PASSWORD`，Query 同名配置优先。网关日志直接输出到终端。
 
+如果已获准通过 SSH 访问数据库主机的回环地址，且该地址对 Query 角色要求 SCRAM 认证，可在本机 `.env.local` 中添加 `AIO_QUERY_DATABASE_SSH=true`。URI 仍使用只读账号，目标须为 `AIO_LIFE_SERVER_IP` 对应主机的 `5432` 端口。OpenSSH 严格校验已知主机密钥，以环境变量 `AIO_LIFE_SERVER_USER` 指定的账号认证，支持 SSH 密钥或已有的 `AIO_LIFE_SERVER_PASSWORD`。优先使用只允许转发至 `127.0.0.1:5432` 的专用 SSH 账号。
+
+启用后，启动器用 Maven `local-ssh` 配置加载 Unix 套接字驱动，创建仅当前用户可访问的临时套接字。SSH 加密跨机流量，保留 URI 的 PostgreSQL TLS 选项。隧道创建失败时启动终止，退出时清理隧道。单独导出 `AIO_QUERY_DATABASE_URL` 会忽略文件中的 SSH 开关，如需同时使用请一并导出开关。
+
 ### 本机运行网关
 
 若通过 IDE 或 `mvn spring-boot:run` 启动，请自行注入服务密钥、只读连接和 Redis 配置。Maven 不会自动加载 `.env.local`。
