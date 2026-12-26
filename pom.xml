@@ -46,4 +46,14 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- 本地启动单独清理和打包，避免覆盖 target 中的构建和验收报告。 -->
+    <profile>
+      <id>local-start</id>
+      <build>
+        <directory>${project.basedir}/.cache/local-build</directory>
+        <finalName>aio-life-query</finalName>
+      </build>
+    </profile>
+  </profiles>
 </project>

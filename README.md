@@ -12,7 +12,7 @@ AIO Life 的独立只读查询服务。Java 21、Spring Boot 4.2.0、GraphQL Jav
 
 ## 环境与启动
 
-容器启动只需 Shell、Docker Compose 和 ACR 拉取权限，无需 Git 或 Python。源码开发需要 JDK 21 和 Maven，隔离验收脚本另用 Python 3。启动前准备已启用 Query 鉴权的业务后端、Redis 和只读数据库账号。Query 不创建或迁移业务表。
+容器启动只需 Shell、Docker Compose 和 ACR 拉取权限，无需 Git 或 Python。本地启动需要 Bash、JDK 21、Maven 和 curl，隔离验收脚本另用 Python 3。启动前准备已启用 Query 鉴权的业务后端、Redis 和只读数据库账号。Query 不创建或迁移业务表。
 
 ### 运行环境变量
 
@@ -26,7 +26,7 @@ AIO Life 的独立只读查询服务。Java 21、Spring Boot 4.2.0、GraphQL Jav
 | `AIO_QUERY_REDIS_HOST` / `AIO_QUERY_REDIS_PORT` / `AIO_QUERY_REDIS_PASSWORD` | `127.0.0.1` / `6379` / 空，独立 Compose 要求显式设置主机 |
 | `AIO_QUERY_AUDIT_DIRECTORY` | 本机 `./artifacts/audit`，镜像 `/app/audit`，运行用户必须可写 |
 | `AIO_QUERY_MCP_ALLOWED_ORIGINS` | 空，浏览器 MCP 接入时填写逗号分隔的精确可信 Origin |
-| `AIO_QUERY_IMAGE_TAG` | 默认 `latest`，指定版本使用 GitHub Actions 发布的 `sha-<完整提交号>` |
+| `AIO_QUERY_IMAGE_TAG` | 仅容器部署使用，默认 `latest`，指定版本使用 GitHub Actions 发布的 `sha-<完整提交号>` |
 
 具体配置见 [application.yml](src/main/resources/application.yml) 和 [deploy/compose.yml](deploy/compose.yml)。配置文件、数据库凭据和 Token 不得提交。
 
@@ -35,7 +35,7 @@ AIO Life 的独立只读查询服务。Java 21、Spring Boot 4.2.0、GraphQL Jav
 请按 [readonly-account.sql.example](deploy/readonly-account.sql.example) 核对业务表、专用账号与列级 SELECT 权限。已有符合要求的只读账号可直接沿用，无需业务库迁移。连接示例使用占位密码。
 
 ```dotenv
-AIO_QUERY_DATABASE_URL='postgresql://aio_query_read:replace-me@host.docker.internal:5432/aio_life'
+AIO_QUERY_DATABASE_URL='postgresql://aio_query_read:replace-me@127.0.0.1:5432/aio_life'
 ```
 
 用户名和密码中的特殊字符按 URI 百分号编码。地址应从 Query 进程所在的主机或容器可达。跨主机生产连接使用 TLS，例如在 URI 末尾加 `?sslmode=verify-full&sslrootcert=%2Fcerts%2Fca.pem` 并只读挂载对应证书。仅接受 `sslmode`、`sslrootcert`、`sslcert`、`sslkey` 四种连接选项。
@@ -44,13 +44,17 @@ AIO_QUERY_DATABASE_URL='postgresql://aio_query_read:replace-me@host.docker.inter
 
 ### 本地启动整套 Query
 
-在本仓库的 `.env.local` 保存 `AIO_QUERY_DATABASE_URL`，建议权限 `600`。已导出的环境变量优先。主仓库 `./start.sh` 自动向网关和业务后端注入同一服务密钥。已有后端时，在本仓库运行 `./start.sh` 前需提供与后端一致的 `AIO_QUERY_SERVICE_KEY` 或 `AIO_LIFE_QUERY_ACCESS_SERVICE_KEY`。
+1. 准备可从本机访问的 PostgreSQL 18+ 和 Redis。在本仓库的 `.env.local` 保存上面的 `AIO_QUERY_DATABASE_URL`，建议文件权限 `600`。已导出的环境变量优先。文件按单行 `名称=值` 读取，支持单、双引号，不执行命令或变量替换。旧示例的数据库和 Redis 主机名 `host.docker.internal` 会转为 `127.0.0.1`。
+2. 在主仓库执行 `./start.sh`，根脚本向网关和业务后端注入同一服务密钥并调用[本仓库入口](start.sh)。已有后端时，确认它启用了 `AIO_LIFE_QUERY_ACCESS_ENABLED=true`，在终端导出与后端一致的 `AIO_QUERY_SERVICE_KEY` 或 `AIO_LIFE_QUERY_ACCESS_SERVICE_KEY` 后，在本仓库执行 `./start.sh`。
+3. 等待终端显示「Query 已就绪」。按 `Ctrl+C` 停止并释放启动锁。审计默认写入 `artifacts/audit/`，可通过 `AIO_QUERY_AUDIT_DIRECTORY` 指定目录。旧版 Docker 审计卷原样保留，不会自动迁移。如旧启动器仍在运行，请先在原终端停止它。
 
-脚本通过[本地 Compose 覆盖配置](deploy/compose.local.yml)启动一个容器，每次拉取 GitHub Actions 发布到 ACR 的 `linux/amd64` 镜像，不构建本地源码。默认通过 `host.docker.internal` 访问宿主机后端的 `SERVER_PORT`（默认 `45678`）。Redis 复用后端环境变量，回环地址自动转换为宿主机地址。按 `Ctrl+C` 停止并清理本次启动的容器，保留审计卷。
+两种入口每次都用 Maven 的 `local-start` 配置清理独立构建目录并编译当前工作区源码，再由本机 Java 运行 `.cache/local-build/aio-life-query.jar`。可通过 `AIO_QUERY_JAVA_HOME` 或 `JAVA_HOME` 指定 JDK 21。构建或启动失败直接退出，不使用已有 JAR 或 Query 镜像。启动不需要 Docker 或 ACR 权限，首次构建可能需要下载 Maven 依赖。
+
+鉴权默认访问本机后端的 `SERVER_PORT`（默认 `45678`），可用 `AIO_QUERY_ACCESS_URL` 覆盖。Redis 默认复用后端的 `AIO_LIFE_REDIS_HOST/PORT/PASSWORD`，Query 同名配置优先。网关日志直接输出到终端。
 
 ### 本机运行网关
 
-在配套后端启用 `AIO_LIFE_QUERY_ACCESS_ENABLED=true` 并设置服务密钥，默认应用 ID 为 `aio-life-query`。在终端或 IDE 中注入服务密钥、只读连接和 Redis 配置后执行 `mvn spring-boot:run`。Maven 不会自动加载 `.env.local`，本机地址按实际环境填写。
+若通过 IDE 或 `mvn spring-boot:run` 启动，请自行注入服务密钥、只读连接和 Redis 配置。Maven 不会自动加载 `.env.local`。
 
 默认 API 为 `http://127.0.0.1:45680`，管理端点为 `http://127.0.0.1:45681/actuator/health`。Query 没有业务后端的 `/api` context-path。健康检查成功后仍需使用有效凭据验证数据集访问。
 
@@ -226,6 +230,9 @@ HTTP 工具请求见 [mcp-tools-call.json](examples/mcp-tools-call.json)，发�
 按影响范围选择命令。Java 集成测试使用 `127.0.0.1` 上的隔离无密码 Redis，未设置测试端口时跳过 Redis 集成测试。运行时脚本使用临时 PostgreSQL 18 和 Redis 容器。
 
 ```bash
+# 只验证本地启动脚本的配置传递、构建失败和清理，使用命令桩
+python3 -B -m unittest discover -s tests -p 'test_local_start.py'
+
 # 端口指向专用的测试 Redis
 AIO_QUERY_TEST_REDIS_PORT=6379 mvn -B -ntp verify -DfailIfNoTests=true
 python3 -B -m unittest discover -s tests -p 'test_*.py'

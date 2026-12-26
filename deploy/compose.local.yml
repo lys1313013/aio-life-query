@@ -1,4 +1,4 @@
-# 本机复用同一发布镜像，通过宿主机访问开发环境。
+# 仅供旧版启动器退出时执行 compose down。当前 start.sh 在宿主机运行，不加载此文件。
 services:
   aio-life-query:
     extra_hosts:
